@@ -22,21 +22,21 @@
 - **Скриншоты и утилиты** — чистый скриншот игры без оверлея по хоткею (`PNG` / `JPG` с копированием в буфер), авто-мут игры при `Alt+Tab`, Game Boost (автоприоритет процесса), 3 темы оформления (`Vice Pink`, `Discord Dark`, `Monochrome`) и интерфейс на русском / английском.
 - **Автообновление и установка без прав админа** — устанавливается в `%LocalAppData%` как Discord или Telegram и обновляется в один клик прямо из программы.
 
+### 📸 Скриншоты
+
+![Главное окно](assets/main.png)
+
+<p>
+  <img src="assets/overlay.png" alt="Оверлей" width="460" />
+  <img src="assets/discord.png" alt="Статус в Discord" width="320" />
+</p>
+
 ### 📥 Установка
 
 1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.0.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
 2. Запустите файл и выберите язык (Русский / English).
    > Если Windows SmartScreen покажет предупреждение «Система Windows защитила ваш компьютер» — нажмите **«Подробнее» → «Выполнить в любом случае»** (установщик бесплатный и не имеет платной цифровой подписи, весь код открыт в этом репозитории).
 3. При желании отметьте галочку **«Установить счётчик FPS и 1% Low (Intel PresentMon)»** прямо в установщике.
-
-### 📸 Скриншоты
-
-> *Чтобы добавить скриншоты, создайте в репозитории папку `assets/` и загрузите туда `main.png` и `overlay.png`.*
-
-<!--
-![Главное окно](assets/main.png)
-![Оверлей](assets/overlay.png)
--->
 
 ### ❓ Частые вопросы
 
@@ -68,6 +68,15 @@ python vodka_rpc.py
 - **FPS & 1% Low (Intel PresentMon)** — built-in download for official [Intel PresentMon](https://github.com/GameTechDev/PresentMon) with average session FPS saved to your play history.
 - **Screenshots & Quality of Life** — clean overlay-free game screenshots via hotkey (`PNG` / `JPG`, auto-copied to clipboard), `Alt+Tab` auto-mute, Game Boost (automatic process priority), 3 themes (`Vice Pink`, `Discord Dark`, `Monochrome`), and full RU/EN localization.
 - **No-Admin Installer & Auto-Updates** — installs cleanly into `%LocalAppData%` without admin privileges and updates in one click via GitHub Releases.
+
+### 📸 Screenshots
+
+![Main window](assets/main.png)
+
+<p>
+  <img src="assets/overlay.png" alt="In-game overlay" width="460" />
+  <img src="assets/discord.png" alt="Discord Rich Presence" width="320" />
+</p>
 
 ### 📥 Installation
 
