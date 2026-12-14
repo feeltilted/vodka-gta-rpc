@@ -38,7 +38,7 @@
 
 ### 📥 Установка
 
-1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.0.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
+1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.1.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
 2. Запустите файл и выберите язык (Русский / English).
    > Если Windows SmartScreen покажет предупреждение «Система Windows защитила ваш компьютер» — нажмите **«Подробнее» → «Выполнить в любом случае»** (установщик бесплатный и не имеет платной цифровой подписи, весь код открыт в этом репозитории).
 3. При желании отметьте галочку **«Установить счётчик FPS и 1% Low (Intel PresentMon)»** прямо в установщике.
@@ -78,19 +78,19 @@ python vodka_rpc.py
 
 **Main window** — Discord status customization with live preview, music controls, session stats, and real-time hardware monitoring:
 
-![Main window](assets/main.png)
+![Main window](assets/main_en.png)
 
 **Compact in-game overlay** — CPU/RAM/GPU load, FPS, session timer, and media controls without Alt-Tabbing:
 
-<p><img src="assets/overlay.png" alt="In-game overlay" width="520" /></p>
+<p><img src="assets/overlay_en.png" alt="In-game overlay" width="520" /></p>
 
 **Discord profile activity** — automatic game presence with elapsed timer and currently playing track:
 
-<p><img src="assets/discord.png" alt="Discord Rich Presence" width="360" /></p>
+<p><img src="assets/discord_en.png" alt="Discord Rich Presence" width="360" /></p>
 
 ### 📥 Installation
 
-1. Download the latest **`VODKA_GTA_RPC_Setup_v3.1.0.exe`** from the [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest) page.
+1. Download the latest **`VODKA_GTA_RPC_Setup_v3.1.1.exe`** from the [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest) page.
 2. Run the installer and pick your preferred language (English / Русский).
    > If Windows SmartScreen displays a warning, click **More info → Run anyway** (this free open-source app does not use a paid code-signing certificate; all source code is open in this repository).
 3. Optionally check **Install FPS & 1% Low counter (Intel PresentMon)** during setup.
