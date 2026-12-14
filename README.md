@@ -120,3 +120,4 @@ Distributed under the **MIT License**. See [LICENSE](https://github.com/feeltilt
 > **RU:** Это неофициальная фанатская утилита. Проект не связан с Rockstar Games, Take-Two Interactive или Discord Inc., не одобрен ими и не содержит игровых файлов. Все упоминания торговых марок используются исключительно для указания совместимости.
 >
 > **EN:** This is an unofficial fan-made utility. It is not affiliated with, endorsed by, or associated with Rockstar Games, Take-Two Interactive, or Discord Inc., and contains no game assets. All trademarks are referenced solely to indicate compatibility.
+
