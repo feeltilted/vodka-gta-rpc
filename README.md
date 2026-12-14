@@ -38,7 +38,7 @@
 
 ### 📥 Установка
 
-1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
+1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.2.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
 2. Запустите файл и выберите язык (Русский / English).
    > Если Windows SmartScreen покажет предупреждение «Система Windows защитила ваш компьютер» — нажмите **«Подробнее» → «Выполнить в любом случае»** (установщик бесплатный и не имеет платной цифровой подписи, весь код открыт в этом репозитории).
 3. При желании отметьте галочку **«Установить счётчик FPS и 1% Low (Intel PresentMon)»** прямо в установщике.
@@ -49,6 +49,8 @@
   Для чтения кадров через Intel PresentMon требуются права администратора. Включите счётчик во вкладке *Настройки → Оверлей и система* и нажмите **«Запустить от админа»** (или откройте *Инфо и логи → Диагностика*).
 - **Где хранятся настройки и скриншоты?**
   Настройки и статистика: `%AppData%\VODKA GTA RPC\`. Скриншоты: папка *Изображения\VODKA GTA RPC* (быстрые кнопки есть внизу вкладки *Настройки*).
+- **Почему антивирус или VirusTotal может показать эвристическое предупреждение?**
+  Установщик собран на Python (PyInstaller + Inno Setup) без платной цифровой подписи, поэтому отдельные ML/эвристические фильтры иногда выдают ложные срабатывания (`HEUR:Trojan.Python...`). Весь исходный код открыт в `vodka_rpc.py` — вы всегда можете проверить его или собрать `.exe` самостоятельно через `build_release.bat`.
 
 ### 🛠 Запуск и сборка из исходников
 
@@ -90,7 +92,7 @@ python vodka_rpc.py
 
 ### 📥 Installation
 
-1. Download the latest **`VODKA_GTA_RPC_Setup.exe`** from the [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest) page.
+1. Download the latest **`VODKA_GTA_RPC_Setup_v3.1.2.exe`** from the [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest) page.
 2. Run the installer and pick your preferred language (English / Русский).
    > If Windows SmartScreen displays a warning, click **More info → Run anyway** (this free open-source app does not use a paid code-signing certificate; all source code is open in this repository).
 3. Optionally check **Install FPS & 1% Low counter (Intel PresentMon)** during setup.
@@ -101,6 +103,8 @@ python vodka_rpc.py
   Intel PresentMon requires Administrator privileges to read frame timings. Enable FPS in *Settings → Overlay & System* and click **Run as Admin** (or check *Info & Logs → Diagnostics*).
 - **Where are config files and screenshots saved?**
   Config & stats: `%AppData%\VODKA GTA RPC\`. Screenshots: *Pictures\VODKA GTA RPC* (shortcuts are available at the bottom of *Settings*).
+- **Why might an antivirus or VirusTotal flag a heuristic warning?**
+  The installer is packaged from Python (PyInstaller + Inno Setup) without a paid code-signing certificate, which occasionally triggers generic heuristic/ML false positives (`HEUR:Trojan.Python...`). The entire source code is open in `vodka_rpc.py` — you can inspect it anytime or build the `.exe` yourself via `build_release.bat`.
 
 ### 🛠 Running & Building from Source
 
@@ -120,4 +124,3 @@ Distributed under the **MIT License**. See [LICENSE](https://github.com/feeltilt
 > **RU:** Это неофициальная фанатская утилита. Проект не связан с Rockstar Games, Take-Two Interactive или Discord Inc., не одобрен ими и не содержит игровых файлов. Все упоминания торговых марок используются исключительно для указания совместимости.
 >
 > **EN:** This is an unofficial fan-made utility. It is not affiliated with, endorsed by, or associated with Rockstar Games, Take-Two Interactive, or Discord Inc., and contains no game assets. All trademarks are referenced solely to indicate compatibility.
-
