@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# PyInstaller & Inno Setup build artifacts
+build/
+dist/
+release/
+*.spec
+
+# Local runtime / user data
+config.json
+stats.json
+*.log
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

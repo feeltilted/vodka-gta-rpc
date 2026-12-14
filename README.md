@@ -1,0 +1,104 @@
+# VODKA GTA RPC
+
+[Release](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Ffeeltilted%2Fvodka-gta-rpc%2Freleases%2Flatest)
+[Platform](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Ffeeltilted%2Fvodka-gta-rpc%2Freleases%2Flatest)
+[Python](https://www.google.com/search?q=https%3A%2F%2Fwww.python.org%2F)
+[License](https://www.google.com/search?q=LICENSE)
+
+> 🇷🇺 **[Русский](#-русский)** &nbsp;|&nbsp; 🇬🇧 **[English](#-english)**
+
+---
+
+## 🇷🇺 Русский
+
+**VODKA GTA RPC** — компактная утилита для Windows, которая автоматически показывает ваш игровой статус **GTA VI** и текущий трек в **Discord Rich Presence**, а также добавляет лёгкий оверлей поверх игры с мониторингом ПК, FPS и управлением музыкой.
+
+### ✨ Возможности
+
+- **Discord Rich Presence** — автоматическое определение запущенной игры (`VODKA.exe`, `GTA6.exe`, `LarpCity.exe` и любые свои процессы), таймер сессии с защитой от сброса при краше (до 2 минут), режим «Невидимки» и авто-AFK.
+- **Музыка в Discord и оверлее** — захват текущего трека из Spotify, Яндекс Музыки, браузера и других плееров через Windows SMTC, переключение треков и бегущая строка прямо в оверлее.
+- **Компактный оверлей поверх игры** — конструктор показателей (`CPU`, `RAM`, `GPU`, `FPS`, `1% Low`, `Часы`), настраиваемая прозрачность в покое, привязка к углам или «Центр сверху», регулировка громкости игры колёсиком мыши.
+- **FPS и 1% Low (Intel PresentMon)** — встроенная загрузка официального [Intel PresentMon](https://github.com/GameTechDev/PresentMon) и запись среднего FPS в историю сессий.
+- **Скриншоты и утилиты** — чистый скриншот игры без оверлея по хоткею (`PNG` / `JPG` с копированием в буфер), авто-мут игры при `Alt+Tab`, Game Boost (автоприоритет процесса), 3 темы оформления (`Vice Pink`, `Discord Dark`, `Monochrome`) и интерфейс на русском / английском.
+- **Автообновление и установка без прав админа** — устанавливается в `%LocalAppData%` как Discord или Telegram и обновляется в один клик прямо из программы.
+
+### 📥 Установка
+
+1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.0.exe`** на странице [Releases](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Ffeeltilted%2Fvodka-gta-rpc%2Freleases%2Flatest).
+2. Запустите файл и выберите язык (Русский / English).
+   > Если Windows SmartScreen покажет предупреждение «Система Windows защитила ваш компьютер» — нажмите **«Подробнее» → «Выполнить в любом случае»** (установщик бесплатный и не имеет платной цифровой подписи, весь код открыт в этом репозитории).
+3. При желании отметьте галочку **«Установить счётчик FPS и 1% Low (Intel PresentMon)»** прямо в установщике.
+
+### 📸 Скриншоты
+
+> *Чтобы добавить скриншоты, создайте в репозитории папку `assets/` и загрузите туда `main.png` и `overlay.png`.*
+
+&lt;!--
+
+
+--&gt;
+
+### ❓ Частые вопросы
+
+- **Не показывается FPS / 1% Low?**
+  Для чтения кадров через Intel PresentMon требуются права администратора. Включите счётчик во вкладке *Настройки → Оверлей и система* и нажмите **«Запустить от админа»** (или откройте *Инфо и логи → Диагностика*).
+- **Где хранятся настройки и скриншоты?**
+  Настройки и статистика: `%AppData%\VODKA GTA RPC\`. Скриншоты: папка *Изображения\VODKA GTA RPC* (быстрые кнопки есть внизу вкладки *Настройки*).
+
+### 🛠 Запуск и сборка из исходников
+
+```bash
+pip install -r requirements.txt
+python vodka_rpc.py
+```
+
+Для сборки собственного установщика Windows установите [Inno Setup 6/7](https://www.google.com/search?q=https%3A%2F%2Fjrsoftware.org%2Fisdl.php) и запустите `build_release.bat`.
+
+---
+
+## 🇬🇧 English
+
+**VODKA GTA RPC** is a lightweight Windows utility that automatically displays your **GTA VI** gameplay status and currently playing music in **Discord Rich Presence**, paired with a compact in-game overlay featuring hardware monitoring, FPS, and media controls.
+
+### ✨ Features
+
+- **Discord Rich Presence** — automatic game detection (`VODKA.exe`, `GTA6.exe`, `LarpCity.exe`, plus custom `.exe` processes), crash-resistant session timer (up to 2 min grace period), Stealth mode, and Auto-AFK.
+- **Music in Discord & Overlay** — reads the active track from Spotify, browsers, and desktop players via Windows SMTC, with playback controls and scrolling track title right in the overlay.
+- **Compact In-Game Overlay** — customizable widgets (`CPU`, `RAM`, `GPU`, `FPS`, `1% Low`, `Clock`), adjustable idle opacity, corner / top-center snapping, and mouse-wheel game volume control.
+- **FPS & 1% Low (Intel PresentMon)** — built-in download for official [Intel PresentMon](https://github.com/GameTechDev/PresentMon) with average session FPS saved to your play history.
+- **Screenshots & Quality of Life** — clean overlay-free game screenshots via hotkey (`PNG` / `JPG`, auto-copied to clipboard), `Alt+Tab` auto-mute, Game Boost (automatic process priority), 3 themes (`Vice Pink`, `Discord Dark`, `Monochrome`), and full RU/EN localization.
+- **No-Admin Installer & Auto-Updates** — installs cleanly into `%LocalAppData%` without admin privileges and updates in one click via GitHub Releases.
+
+### 📥 Installation
+
+1. Download the latest **`VODKA_GTA_RPC_Setup_v3.1.0.exe`** from the [Releases](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Ffeeltilted%2Fvodka-gta-rpc%2Freleases%2Flatest) page.
+2. Run the installer and pick your preferred language (English / Русский).
+   > If Windows SmartScreen displays a warning, click **More info → Run anyway** (this free open-source app does not use a paid code-signing certificate; all source code is open in this repository).
+3. Optionally check **Install FPS & 1% Low counter (Intel PresentMon)** during setup.
+
+### ❓ FAQ
+
+- **FPS / 1% Low isn't showing up?**
+  Intel PresentMon requires Administrator privileges to read frame timings. Enable FPS in *Settings → Overlay & System* and click **Run as Admin** (or check *Info & Logs → Diagnostics*).
+- **Where are config files and screenshots saved?**
+  Config & stats: `%AppData%\VODKA GTA RPC\`. Screenshots: *Pictures\VODKA GTA RPC* (shortcuts are available at the bottom of *Settings*).
+
+### 🛠 Running & Building from Source
+
+```bash
+pip install -r requirements.txt
+python vodka_rpc.py
+```
+
+To build the Windows installer yourself, install [Inno Setup 6/7](https://www.google.com/search?q=https%3A%2F%2Fjrsoftware.org%2Fisdl.php) and run `build_release.bat`.
+
+---
+
+## 📄 Лицензия и дисклеймер / License & Disclaimer
+
+Distributed under the **MIT License**. See [LICENSE](https://www.google.com/search?q=LICENSE) for details.
+
+> **RU:** Это неофициальная фанатская утилита. Проект не связан с Rockstar Games, Take-Two Interactive или Discord Inc., не одобрен ими и не содержит игровых файлов. Все упоминания торговых марок используются исключительно для указания совместимости.
+>
+> **EN:** This is an unofficial fan-made utility. It is not affiliated with, endorsed by, or associated with Rockstar Games, Take-Two Interactive, or Discord Inc., and contains no game assets. All trademarks are referenced solely to indicate compatibility.
+
