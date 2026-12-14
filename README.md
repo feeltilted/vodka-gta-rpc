@@ -1,9 +1,9 @@
 # VODKA GTA RPC
 
-[Release](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Ffeeltilted%2Fvodka-gta-rpc%2Freleases%2Flatest)
-[Platform](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Ffeeltilted%2Fvodka-gta-rpc%2Freleases%2Flatest)
-[Python](https://www.google.com/search?q=https%3A%2F%2Fwww.python.org%2F)
-[License](https://www.google.com/search?q=LICENSE)
+[![Release](https://img.shields.io/github/v/release/feeltilted/vodka-gta-rpc?style=flat-square&color=5865F2)](https://github.com/feeltilted/vodka-gta-rpc/releases/latest)
+[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](https://github.com/feeltilted/vodka-gta-rpc/releases/latest)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square)](https://www.python.org/)
+[![License](https://img.shields.io/badge/License-MIT-22C55E?style=flat-square)](https://github.com/feeltilted/vodka-gta-rpc/blob/main/LICENSE)
 
 > 🇷🇺 **[Русский](#-русский)** &nbsp;|&nbsp; 🇬🇧 **[English](#-english)**
 
@@ -24,7 +24,7 @@
 
 ### 📥 Установка
 
-1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.0.exe`** на странице [Releases](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Ffeeltilted%2Fvodka-gta-rpc%2Freleases%2Flatest).
+1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.0.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
 2. Запустите файл и выберите язык (Русский / English).
    > Если Windows SmartScreen покажет предупреждение «Система Windows защитила ваш компьютер» — нажмите **«Подробнее» → «Выполнить в любом случае»** (установщик бесплатный и не имеет платной цифровой подписи, весь код открыт в этом репозитории).
 3. При желании отметьте галочку **«Установить счётчик FPS и 1% Low (Intel PresentMon)»** прямо в установщике.
@@ -33,10 +33,10 @@
 
 > *Чтобы добавить скриншоты, создайте в репозитории папку `assets/` и загрузите туда `main.png` и `overlay.png`.*
 
-&lt;!--
-
-
---&gt;
+<!--
+![Главное окно](assets/main.png)
+![Оверлей](assets/overlay.png)
+-->
 
 ### ❓ Частые вопросы
 
@@ -52,7 +52,7 @@ pip install -r requirements.txt
 python vodka_rpc.py
 ```
 
-Для сборки собственного установщика Windows установите [Inno Setup 6/7](https://www.google.com/search?q=https%3A%2F%2Fjrsoftware.org%2Fisdl.php) и запустите `build_release.bat`.
+Для сборки собственного установщика Windows установите [Inno Setup 6/7](https://jrsoftware.org/isdl.php) и запустите `build_release.bat`.
 
 ---
 
@@ -71,7 +71,7 @@ python vodka_rpc.py
 
 ### 📥 Installation
 
-1. Download the latest **`VODKA_GTA_RPC_Setup_v3.1.0.exe`** from the [Releases](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Ffeeltilted%2Fvodka-gta-rpc%2Freleases%2Flatest) page.
+1. Download the latest **`VODKA_GTA_RPC_Setup_v3.1.0.exe`** from the [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest) page.
 2. Run the installer and pick your preferred language (English / Русский).
    > If Windows SmartScreen displays a warning, click **More info → Run anyway** (this free open-source app does not use a paid code-signing certificate; all source code is open in this repository).
 3. Optionally check **Install FPS & 1% Low counter (Intel PresentMon)** during setup.
@@ -90,15 +90,14 @@ pip install -r requirements.txt
 python vodka_rpc.py
 ```
 
-To build the Windows installer yourself, install [Inno Setup 6/7](https://www.google.com/search?q=https%3A%2F%2Fjrsoftware.org%2Fisdl.php) and run `build_release.bat`.
+To build the Windows installer yourself, install [Inno Setup 6/7](https://jrsoftware.org/isdl.php) and run `build_release.bat`.
 
 ---
 
 ## 📄 Лицензия и дисклеймер / License & Disclaimer
 
-Distributed under the **MIT License**. See [LICENSE](https://www.google.com/search?q=LICENSE) for details.
+Distributed under the **MIT License**. See [LICENSE](https://github.com/feeltilted/vodka-gta-rpc/blob/main/LICENSE) for details.
 
 > **RU:** Это неофициальная фанатская утилита. Проект не связан с Rockstar Games, Take-Two Interactive или Discord Inc., не одобрен ими и не содержит игровых файлов. Все упоминания торговых марок используются исключительно для указания совместимости.
 >
 > **EN:** This is an unofficial fan-made utility. It is not affiliated with, endorsed by, or associated with Rockstar Games, Take-Two Interactive, or Discord Inc., and contains no game assets. All trademarks are referenced solely to indicate compatibility.
-
