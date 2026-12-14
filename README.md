@@ -38,7 +38,7 @@
 
 ### 📥 Установка
 
-1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.1.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
+1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
 2. Запустите файл и выберите язык (Русский / English).
    > Если Windows SmartScreen покажет предупреждение «Система Windows защитила ваш компьютер» — нажмите **«Подробнее» → «Выполнить в любом случае»** (установщик бесплатный и не имеет платной цифровой подписи, весь код открыт в этом репозитории).
 3. При желании отметьте галочку **«Установить счётчик FPS и 1% Low (Intel PresentMon)»** прямо в установщике.
@@ -90,7 +90,7 @@ python vodka_rpc.py
 
 ### 📥 Installation
 
-1. Download the latest **`VODKA_GTA_RPC_Setup_v3.1.1.exe`** from the [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest) page.
+1. Download the latest **`VODKA_GTA_RPC_Setup.exe`** from the [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest) page.
 2. Run the installer and pick your preferred language (English / Русский).
    > If Windows SmartScreen displays a warning, click **More info → Run anyway** (this free open-source app does not use a paid code-signing certificate; all source code is open in this repository).
 3. Optionally check **Install FPS & 1% Low counter (Intel PresentMon)** during setup.
