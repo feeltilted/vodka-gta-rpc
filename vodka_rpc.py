@@ -47,13 +47,18 @@ except Exception as _e:
 # ==============================================================================
 # НАСТРОЙКИ РЕЛИЗА
 # ==============================================================================
-APP_VERSION = "3.1.1"
+APP_VERSION = "3.1.2"
 APP_BUILD_DATE = "14.12.2026"
 EMBEDDED_CLIENT_ID = "1581312095171903622"
 EMBEDDED_MUSIC_CLIENT_ID = "1581415534044389438"
 GITHUB_PROFILE_URL = "https://github.com/feeltilted"
 GITHUB_REPO = "feeltilted/vodka-gta-rpc"
 APP_CHANGELOG = (
+    ("v3.1.2", "14.12.2026", (
+        "Обновлён интерфейс автообновления: отдельное окно со списком изменений, читаемая кнопка «Обновить до v...» с подсказкой и проценты без лишних символов",
+        "Исправлен автоматический перезапуск программы после обновления и сохранение иконки окна при смене языка",
+        "Добавлен переключатель проверки обновлений при запуске и автоочистка старых файлов обновлений",
+    )),
     ("v3.1.1", "14.12.2026", (
         "Исправлена пропажа обложек треков из браузера в Discord (очистка названий, автоповтор и запасная иконка вместо «?»)",
     )),
@@ -131,6 +136,11 @@ APP_CHANGELOG = (
 )
 
 APP_CHANGELOG_EN = (
+    ("v3.1.2", "14.12.2026", (
+        "Improved auto-update UI: release notes popup, readable 'Update to v...' button with tooltip, and clean download progress",
+        "Fixed automatic app relaunch after silent updates and preserved the taskbar icon when switching language",
+        "Added startup update-check toggle and automatic cleanup of old temporary installers",
+    )),
     ("v3.1.1", "14.12.2026", (
         "Fixed missing browser track cover art in Discord (title cleanup, automatic retry, and clean fallback icon instead of '?')",
     )),
@@ -216,7 +226,7 @@ TRANSP_KEY = "#010101"
 RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_REG_NAME = "VodkaGTA6RPC"
 MUTEX_NAME = "Local\\VodkaGTA6RPC_SingleInstance_v2"
-APP_USER_MODEL_ID = "VodkaTools.GTA6DiscordRPC.311"
+APP_USER_MODEL_ID = "VodkaTools.GTA6DiscordRPC.312"
 APP_DISPLAY_NAME = "VODKA GTA RPC"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
@@ -328,6 +338,7 @@ DEFAULT_CONFIG = {
     "ov_show_clock": True,
     "overlay_opacity": 75,
     "auto_launch_on_start": False,
+    "auto_check_updates": True,
     "on_game_start": "overlay",
     "return_from_overlay_on_exit": True,
     "overlay_x": None,
@@ -681,7 +692,7 @@ def build_tray_icon_set(idle_rgba) -> dict[str, Image.Image]:
     return out
 
 
-def check_github_update() -> tuple[str, str, str] | None:
+def check_github_update() -> tuple[str, str, str, str] | None:
     repo = GITHUB_REPO.strip().strip("/")
     if not repo or "/" not in repo:
         return None
@@ -689,6 +700,7 @@ def check_github_update() -> tuple[str, str, str] | None:
     try:
         data = json.loads(_http_get(f"https://api.github.com/repos/{repo}/releases/latest"))
         tag, url = str(data.get("tag_name", "")).strip(), str(data.get("html_url", "")).strip()
+        body = str(data.get("body", "") or "").strip()
         dl_url = ""
         for asset in data.get("assets", []):
             name = str(asset.get("name", "")).lower()
@@ -696,7 +708,7 @@ def check_github_update() -> tuple[str, str, str] | None:
                 dl_url = str(asset.get("browser_download_url", "")).strip()
                 break
         if tag and url and ver(tag) > ver(APP_VERSION):
-            return tag, url, dl_url
+            return tag, url, dl_url, body
     except Exception:
         try:
             req = urllib.request.Request(f"https://github.com/{repo}/releases/latest", headers={"User-Agent": f"VodkaGTA6RPC/{APP_VERSION}"})
@@ -704,7 +716,7 @@ def check_github_update() -> tuple[str, str, str] | None:
                 final_url = resp.geturl()
             tag = final_url.rstrip("/").split("/")[-1]
             if tag and ver(tag) > ver(APP_VERSION):
-                return tag, final_url, ""
+                return tag, final_url, "", ""
         except Exception:
             pass
     return None
@@ -3308,8 +3320,8 @@ class VodkaRPCApp(ctk.CTk):
         )
         self.tray_icon.start()
 
-        workers = [self._rpc_worker, self._hw_worker, self._load_assets_worker]
-        if GITHUB_REPO.strip():
+        workers = [self._rpc_worker, self._hw_worker, self._load_assets_worker, self._cleanup_temp_installers]
+        if GITHUB_REPO.strip() and self.config_data.get("auto_check_updates", True):
             workers.append(self._check_update_worker)
         if HAS_SMTC:
             workers.append(self._media_worker)
@@ -4155,8 +4167,8 @@ class VodkaRPCApp(ctk.CTk):
         self.auto_var = ctk.BooleanVar(value=self._is_autostart())
         self.min_tray_var = ctk.BooleanVar(value=True)
         self.start_min_var = ctk.BooleanVar(value=False)
-        self.anti_rst_var = ctk.BooleanVar(value=True)
         self.alttab_mute_var = ctk.BooleanVar(value=False)
+        self.auto_upd_var = ctk.BooleanVar(value=True)
 
         for txt, var, cmd, col in (
             (L("Запускать лаунчер при старте программы", "Auto-launch game launcher on startup"), self.auto_launch_var, self._on_instant_chg, t["accent_alt"]),
@@ -4165,7 +4177,7 @@ class VodkaRPCApp(ctk.CTk):
             (L("Автозапуск вместе с Windows", "Start automatically with Windows"), self.auto_var, self._toggle_autostart, t["accent"]),
             (L("Сворачивать в трей при нажатии на крестик", "Minimize to tray on window close"), self.min_tray_var, self._on_instant_chg, t["accent"]),
             (L("Запускать сразу свёрнутым в трей", "Start minimized to system tray"), self.start_min_var, self._on_instant_chg, t["accent"]),
-            (L("Анти-сброс таймера при краше игры (до 2 мин)", "Keep session timer on crash (up to 2 min)"), self.anti_rst_var, self._on_instant_chg, t["accent_alt"]),
+            (L("Проверять обновления при запуске", "Check for updates on startup"), self.auto_upd_var, self._on_instant_chg, t["accent"]),
         ):
             ctk.CTkSwitch(box, text=txt, variable=var, command=cmd, progress_color=col, font=ui_font(12)).pack(anchor="w", padx=12, pady=4)
 
@@ -4881,7 +4893,7 @@ class VodkaRPCApp(ctk.CTk):
             self.ret_ov_var.set(bool(c.get("return_from_overlay_on_exit", True)))
             self.min_tray_var.set(bool(c.get("minimize_to_tray", True)))
             self.start_min_var.set(bool(c.get("start_minimized", False)))
-            self.anti_rst_var.set(bool(c.get("anti_reset_timer", True)))
+            self.auto_upd_var.set(bool(c.get("auto_check_updates", True)))
             self.alttab_mute_var.set(bool(c.get("auto_mute_alttab", False)))
             self.fps_mon_var.set(bool(c.get("fps_monitor_enabled", False)))
             self._update_fps_status_ui()
@@ -5071,6 +5083,8 @@ class VodkaRPCApp(ctk.CTk):
         finally:
             if self._window_visible:
                 set_dwm_cloak(hwnd, False)
+            self._apply_sharp_icon()
+            self.after(60, self._apply_sharp_icon)
 
     def _on_lang_chg(self, lang: str):
         lang = "en" if str(lang).lower().startswith("en") else "ru"
@@ -5257,7 +5271,8 @@ class VodkaRPCApp(ctk.CTk):
             "afk_enabled": bool(self.afk_var.get()),
             "afk_minutes": int(afk_raw) if afk_raw else 15,
             "return_from_overlay_on_exit": bool(self.ret_ov_var.get()),
-            "anti_reset_timer": bool(self.anti_rst_var.get()),
+            "anti_reset_timer": True,
+            "auto_check_updates": bool(self.auto_upd_var.get()),
             "auto_mute_alttab": bool(self.alttab_mute_var.get()),
             "fps_monitor_enabled": bool(self.fps_mon_var.get()),
             "check_interval_sec": int(round(self.int_slider.get())),
@@ -6004,6 +6019,131 @@ class VodkaRPCApp(ctk.CTk):
         w, h = 486, max(300, win.winfo_reqheight() + 4)
         self._present_toplevel(win, w, h, grab=False)
 
+    @staticmethod
+    def _cleanup_temp_installers():
+        try:
+            tmp_dir = tempfile.gettempdir()
+            for fn in os.listdir(tmp_dir):
+                low = fn.lower()
+                if low.startswith("vodka_gta_rpc_setup_") and low.endswith(".exe"):
+                    try:
+                        os.remove(os.path.join(tmp_dir, fn))
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    @staticmethod
+    def _format_release_notes(body: str) -> str:
+        raw = (body or "").strip()
+        if not raw:
+            return L(
+                "Новая версия готова к установке. Программа скачает установщик и обновится автоматически.",
+                "A new version is ready. The app will download the installer and update automatically.",
+            )
+        lang = get_lang()
+        ru_idx = raw.find("🇷🇺")
+        en_idx = raw.find("🇬🇧")
+        if ru_idx != -1 and en_idx != -1:
+            if lang == "ru":
+                raw = raw[ru_idx:en_idx] if ru_idx < en_idx else raw[ru_idx:]
+            else:
+                raw = raw[en_idx:ru_idx] if en_idx < ru_idx else raw[en_idx:]
+        clean_lines = []
+        for ln in raw.splitlines():
+            s = ln.strip()
+            if not s or s == "---" or s.startswith("## "):
+                continue
+            if s.startswith("### "):
+                s = s[4:].replace("🇷🇺", "").replace("🇬🇧", "").strip()
+                if not s:
+                    continue
+            s = s.replace("**", "").replace("`", "")
+            if s.startswith("- "):
+                s = "• " + s[2:]
+            clean_lines.append(s)
+        return "\n".join(clean_lines).strip() or raw
+
+    def _update_btn_label(self, tag: str) -> str:
+        return L(f"Обновить до {tag}", f"Update to {tag}")
+
+    def _show_update_dialog(self, tag: str, html_url: str, dl_url: str = "", body: str = ""):
+        if getattr(self, "_ota_running", False):
+            return
+        old = getattr(self, "_upd_dialog", None)
+        if old and old.winfo_exists():
+            try:
+                old.lift()
+                old.focus_force()
+            except Exception:
+                pass
+            return
+        t = self.t
+        win = ctk.CTkToplevel(self)
+        self._upd_dialog = win
+        win.withdraw()
+        win.title(L(f"Обновление до {tag}", f"Update to {tag}"))
+        win.configure(fg_color=t["bg_main"])
+        win.resizable(False, False)
+        win.transient(self)
+
+        card = ctk.CTkFrame(win, fg_color=t["bg_card"], corner_radius=12, border_width=1, border_color=t["border"])
+        card.pack(fill="both", expand=True, padx=14, pady=14)
+
+        head = ctk.CTkFrame(card, fg_color="transparent")
+        head.pack(fill="x", padx=16, pady=(14, 4))
+        ctk.CTkLabel(head, text=L(f"Доступно обновление {tag}", f"Update {tag} Available"), font=ui_font(15, True), text_color=t["text_main"]).pack(side="left")
+        ctk.CTkLabel(head, text=f"v{APP_VERSION}  →  {tag}", font=ui_font(11, True), text_color=t["green"]).pack(side="right")
+
+        notes_box = ctk.CTkTextbox(
+            card, fg_color=t["bg_panel"], text_color=t["text_main"], font=ui_font(11),
+            corner_radius=8, border_width=1, border_color=t["border"], wrap="word",
+        )
+        notes_box.pack(fill="both", expand=True, padx=16, pady=(6, 8))
+        notes_box.insert("1.0", self._format_release_notes(body))
+        notes_box.configure(state="disabled")
+
+        ctk.CTkLabel(
+            card,
+            text=L("Программа тихо скачает и установит обновление, а затем перезапустится сама.", "The app will download and install the update silently, then relaunch automatically."),
+            font=ui_font(10), text_color=t["text_muted"], wraplength=400, justify="left",
+        ).pack(anchor="w", padx=16, pady=(0, 10))
+
+        btns = ctk.CTkFrame(card, fg_color="transparent")
+        btns.pack(fill="x", padx=16, pady=(0, 14))
+
+        def _close():
+            try:
+                win.grab_release()
+                win.destroy()
+            except Exception:
+                pass
+            self._upd_dialog = None
+
+        def _go_update():
+            _close()
+            self._start_ota_update(tag, html_url, dl_url)
+
+        ctk.CTkButton(
+            btns, text=L("Обновить сейчас", "Update Now"), height=34, font=ui_font(12, True),
+            fg_color="#143022", hover_color="#1d4531", text_color=t["green"], border_width=1, border_color=t["green"],
+            command=_go_update,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        ctk.CTkButton(
+            btns, text="GitHub", width=86, height=34, font=ui_font(11, True),
+            fg_color=t["bg_panel"], hover_color=t["border"], text_color=t["text_main"],
+            command=lambda: webbrowser.open(html_url),
+        ).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            btns, text=L("Позже", "Later"), width=86, height=34, font=ui_font(11, True),
+            fg_color=t["bg_panel"], hover_color=t["border"], text_color=t["text_muted"],
+            command=_close,
+        ).pack(side="left")
+
+        win.bind("<Escape>", lambda _e: _close())
+        win.protocol("WM_DELETE_WINDOW", _close)
+        self._present_toplevel(win, 456, 316, grab=True)
+
     def _start_ota_update(self, tag: str, html_url: str, dl_url: str = ""):
         if not dl_url or not getattr(sys, "frozen", False):
             webbrowser.open(html_url)
@@ -6034,18 +6174,19 @@ class VodkaRPCApp(ctk.CTk):
                             pct = min(99, int(got * 100 / total))
                             if pct >= last_pct + 4:
                                 last_pct = pct
-                                self.after(0, lambda p=pct: btn.configure(text=f"⬇ {p}%") if (btn and btn.winfo_exists()) else None)
+                                self.after(0, lambda p=pct: btn.configure(text=f"{p}%") if (btn and btn.winfo_exists()) else None)
                 if os.path.getsize(tmp_exe) < 500_000:
                     raise RuntimeError("Incomplete installer download")
                 subprocess.Popen([
                     tmp_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-                    "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS",
+                    "/CLOSEAPPLICATIONS",
                 ])
                 self.after(150, self._quit_app)
             except Exception as e:
                 self._ota_running = False
                 self._log(f"OTA update error: {e}")
-                self.after(0, lambda: btn.configure(text=f"⬆ {tag}", state="normal") if (btn and btn.winfo_exists()) else None)
+                lbl = self._update_btn_label(tag)
+                self.after(0, lambda: btn.configure(text=lbl, state="normal") if (btn and btn.winfo_exists()) else None)
                 webbrowser.open(html_url)
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -6068,12 +6209,18 @@ class VodkaRPCApp(ctk.CTk):
             def _done():
                 b = getattr(self, "upd_check_btn", None)
                 if upd:
-                    tag, url, dl_url = upd
+                    tag, url, dl_url, body = upd
                     self.update_info = upd
-                    self._add_update_btn(tag, url, dl_url)
+                    self._add_update_btn(tag, url, dl_url, body)
                     if b and b.winfo_exists():
-                        b.configure(text=f"⬆ {tag}", state="normal", text_color=self.t["green"], command=lambda t_=tag, u_=url, d_=dl_url: self._start_ota_update(t_, u_, d_))
+                        b.configure(
+                            text=self._update_btn_label(tag),
+                            state="normal",
+                            text_color=self.t["green"],
+                            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body: self._show_update_dialog(t_, u_, d_, bd_),
+                        )
                     self._log(L(f"Доступно обновление: {tag}", f"Update available: {tag}"))
+                    self._show_update_dialog(tag, url, dl_url, body)
                 else:
                     if b and b.winfo_exists():
                         b.configure(text=L("✓ Актуальна", "✓ Up to date"), state="normal", text_color=self.t["green"])
@@ -6252,16 +6399,26 @@ class VodkaRPCApp(ctk.CTk):
 
         win.after(10, _fade_in)
 
-    def _add_update_btn(self, tag, url, dl_url=""):
+    def _add_update_btn(self, tag, url, dl_url="", body=""):
         if getattr(self, "_upd_btn", None) and self._upd_btn.winfo_exists():
             return
-        btn = ctk.CTkButton(self.right_head, text=L(f"⬆ Обновить {tag}", f"⬆ Update {tag}"), height=29, font=ui_font(11, True),
-                            fg_color="#143022", hover_color=self.t["green"], text_color=self.t["green"],
-                            command=lambda t_=tag, u_=url, d_=dl_url: self._start_ota_update(t_, u_, d_))
+        btn = ctk.CTkButton(
+            self.right_head, text=self._update_btn_label(tag), height=29, font=ui_font(11, True),
+            fg_color="#143022", hover_color="#1d4531", text_color=self.t["green"],
+            border_width=1, border_color=self.t["green"],
+            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body: self._show_update_dialog(t_, u_, d_, bd_),
+        )
         if hasattr(self, "launch_btn") and self.launch_btn.winfo_exists():
             btn.pack(side="left", padx=(0, 6), before=self.launch_btn)
         else:
             btn.pack(side="left", padx=(0, 6))
+        self._tooltips.append(HoverTooltip(
+            btn,
+            lambda t_=tag: L(
+                f"Доступно обновление {t_} – нажми, чтобы посмотреть изменения и обновить программу",
+                f"Update {t_} is available – click to view changes and update the app",
+            ),
+        ))
         self._upd_btn = btn
 
     def _log(self, msg: str):

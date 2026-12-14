@@ -3,7 +3,7 @@
 ; Supports silent OTA auto-updates via GitHub Releases.
 
 #define MyAppName "VODKA GTA RPC"
-#define MyAppVersion "3.1.1"
+#define MyAppVersion "3.1.2"
 #define MyAppPublisher "feeltilted"
 #define MyAppURL "https://github.com/feeltilted/vodka-gta-rpc"
 #define MyAppExeName "VODKA_GTA_RPC.exe"
@@ -68,6 +68,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchAfter}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent
 
 [Code]
 var
