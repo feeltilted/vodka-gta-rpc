@@ -8,6 +8,7 @@ import io
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -46,13 +47,16 @@ except Exception as _e:
 # ==============================================================================
 # НАСТРОЙКИ РЕЛИЗА
 # ==============================================================================
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.1.1"
 APP_BUILD_DATE = "14.12.2026"
 EMBEDDED_CLIENT_ID = "1581312095171903622"
 EMBEDDED_MUSIC_CLIENT_ID = "1581415534044389438"
 GITHUB_PROFILE_URL = "https://github.com/feeltilted"
 GITHUB_REPO = "feeltilted/vodka-gta-rpc"
 APP_CHANGELOG = (
+    ("v3.1.1", "14.12.2026", (
+        "Исправлена пропажа обложек треков из браузера в Discord (очистка названий, автоповтор и запасная иконка вместо «?»)",
+    )),
     ("v3.1.0", "14.12.2026", (
         "Первый публичный релиз на GitHub с автоматической проверкой и установкой обновлений",
     )),
@@ -127,6 +131,9 @@ APP_CHANGELOG = (
 )
 
 APP_CHANGELOG_EN = (
+    ("v3.1.1", "14.12.2026", (
+        "Fixed missing browser track cover art in Discord (title cleanup, automatic retry, and clean fallback icon instead of '?')",
+    )),
     ("v3.1.0", "14.12.2026", (
         "First public GitHub release with automatic update checking and one-click installer updates",
     )),
@@ -209,7 +216,7 @@ TRANSP_KEY = "#010101"
 RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_REG_NAME = "VodkaGTA6RPC"
 MUTEX_NAME = "Local\\VodkaGTA6RPC_SingleInstance_v2"
-APP_USER_MODEL_ID = "VodkaTools.GTA6DiscordRPC.310"
+APP_USER_MODEL_ID = "VodkaTools.GTA6DiscordRPC.311"
 APP_DISPLAY_NAME = "VODKA GTA RPC"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
@@ -607,8 +614,12 @@ def make_spotify_ctrl_icon(kind: str, size: int = 22) -> Image.Image:
     return im.resize((size, size), Image.Resampling.LANCZOS)
 
 
-def _http_get(url: str, timeout: int = 5) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": f"VodkaGTA6RPC/{APP_VERSION}"})
+_BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+
+def _http_get(url: str, timeout: int = 5, browser_ua: bool = False) -> bytes:
+    hdrs = {"User-Agent": _BROWSER_UA, "Accept": "application/json, */*"} if browser_ua else {"User-Agent": f"VodkaGTA6RPC/{APP_VERSION}"}
+    req = urllib.request.Request(url, headers=hdrs)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
@@ -1691,6 +1702,45 @@ def _classify_media_source(app_id: str) -> tuple[str, str, str]:
 class CoverArtResolver:
     def __init__(self):
         self._cache: dict[tuple[str, str], str] = {}
+        self._fail_ts: dict[tuple[str, str], float] = {}
+
+    @staticmethod
+    def _clean_text(s: str) -> str:
+        s = re.sub(
+            r"\s*[\(\[\{][^)\]\}]*(?:official|video|audio|lyric|clip|hd|hq|remaster|prod\.?|feat\.?|ft\.?)[^)\]\}]*[\)\]\}]",
+            "",
+            s,
+            flags=re.IGNORECASE,
+        )
+        s = re.sub(r"\s*-\s*topic\s*$", "", s, flags=re.IGNORECASE)
+        return " ".join(s.split()).strip()
+
+    @staticmethod
+    def _search_itunes(query: str) -> str:
+        q = urllib.parse.quote(query)
+        try:
+            data = json.loads(_http_get(f"https://itunes.apple.com/search?term={q}&entity=song&limit=3", timeout=6, browser_ua=True))
+            for item in data.get("results", []):
+                art = item.get("artworkUrl100", "")
+                if art:
+                    return art.replace("100x100bb", "512x512bb")
+        except Exception:
+            pass
+        return ""
+
+    @staticmethod
+    def _search_deezer(query: str) -> str:
+        q = urllib.parse.quote(query)
+        try:
+            data = json.loads(_http_get(f"https://api.deezer.com/search?q={q}&limit=3", timeout=6, browser_ua=True))
+            for item in data.get("data", []):
+                alb = item.get("album") or {}
+                u = alb.get("cover_big") or alb.get("cover_medium") or ""
+                if u:
+                    return u
+        except Exception:
+            pass
+        return ""
 
     def get_url(self, artist: str, title: str) -> str:
         key = (artist.strip().lower(), title.strip().lower())
@@ -1698,29 +1748,28 @@ class CoverArtResolver:
             return ""
         if key in self._cache:
             return self._cache[key]
+        now = time.monotonic()
+        if now - self._fail_ts.get(key, 0.0) < 20.0:
+            return ""
 
-        q = urllib.parse.quote(f"{artist} {title}".strip())
-        url = ""
-        try:
-            data = json.loads(_http_get(f"https://itunes.apple.com/search?term={q}&entity=song&limit=1", timeout=4))
-            if data.get("results"):
-                art = data["results"][0].get("artworkUrl100", "")
-                if art:
-                    url = art.replace("100x100bb", "512x512bb")
-        except Exception:
-            pass
+        raw_q = f"{artist} {title}".strip()
+        clean_q = f"{self._clean_text(artist)} {self._clean_text(title)}".strip()
+
+        url = self._search_itunes(raw_q)
         if not url:
-            try:
-                data = json.loads(_http_get(f"https://api.deezer.com/search?q={q}&limit=1", timeout=4))
-                if data.get("data"):
-                    alb = data["data"][0].get("album") or {}
-                    url = alb.get("cover_big") or alb.get("cover_medium") or ""
-            except Exception:
-                pass
+            url = self._search_deezer(raw_q)
+        if not url and clean_q and clean_q.lower() != raw_q.lower():
+            url = self._search_itunes(clean_q) or self._search_deezer(clean_q)
 
-        if len(self._cache) > 64:
-            self._cache.clear()
-        self._cache[key] = url
+        if url:
+            if len(self._cache) > 64:
+                self._cache.clear()
+            self._cache[key] = url
+            self._fail_ts.pop(key, None)
+        else:
+            if len(self._fail_ts) > 64:
+                self._fail_ts.clear()
+            self._fail_ts[key] = now
         return url
 
 
@@ -6609,9 +6658,11 @@ class VodkaRPCApp(ctk.CTk):
         asyncio.set_event_loop(loop)
         m_rpc: Presence | None = None
         last_sent = None
+        last_cover_ok = False
+        last_cover_retry = 0.0
 
         def drop_music_rpc():
-            nonlocal m_rpc, last_sent
+            nonlocal m_rpc, last_sent, last_cover_ok, last_cover_retry
             if m_rpc:
                 try:
                     m_rpc.clear()
@@ -6619,6 +6670,8 @@ class VodkaRPCApp(ctk.CTk):
                 except Exception:
                     pass
             m_rpc = last_sent = None
+            last_cover_ok = False
+            last_cover_retry = 0.0
             self._music_ipc_ok = False
 
         while not self.stop_event.is_set():
@@ -6668,13 +6721,21 @@ class VodkaRPCApp(ctk.CTk):
                         self._music_ipc_ok = True
                     except Exception:
                         drop_music_rpc()
-                if m_rpc and sig != last_sent:
+                need_retry_cover = (sig == last_sent and not last_cover_ok and (time.monotonic() - last_cover_retry) >= 22.0)
+                if m_rpc and (sig != last_sent or need_retry_cover):
                     cover = self._cover_resolver.get_url(m["artist"], m["title"])
+                    if need_retry_cover and not cover:
+                        last_cover_retry = time.monotonic()
+                        continue
+                    last_cover_ok = bool(cover)
+                    last_cover_retry = time.monotonic()
                     payload = {"details": m["title"][:128]}
                     if m["artist"]:
                         payload["state"] = m["artist"][:128]
                     if cover:
                         payload["large_image"] = cover
+                    elif GITHUB_REPO.strip():
+                        payload["large_image"] = f"https://raw.githubusercontent.com/{GITHUB_REPO.strip().strip('/')}/main/icon.png"
                     if m["dur_sec"] > 0:
                         start_t = int(time.time()) - int(m["pos_sec"])
                         payload["start"], payload["end"] = start_t, start_t + int(m["dur_sec"])

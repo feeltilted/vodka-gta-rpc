@@ -4,7 +4,7 @@ setlocal
 cd /d "%~dp0"
 
 echo ==================================================
-echo   VODKA GTA RPC v3.1.0 - Release Builder
+echo   VODKA GTA RPC v3.1.1 - Release Builder
 echo ==================================================
 echo.
 
@@ -154,7 +154,7 @@ echo.
 if exist "%LOCALAPPDATA%\Programs\VODKA GTA RPC\VODKA_GTA_RPC.exe" (
     echo [3/3] Updating installed VODKA GTA RPC silently ^(no clicks needed^)...
     taskkill /f /im VODKA_GTA_RPC.exe >nul 2>&1
-    start /wait "" "release\VODKA_GTA_RPC_Setup_v3.1.0.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS
+    start /wait "" "release\VODKA_GTA_RPC_Setup_v3.1.1.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS
     start "" "%LOCALAPPDATA%\Programs\VODKA GTA RPC\VODKA_GTA_RPC.exe"
     echo.
     echo ==================================================
