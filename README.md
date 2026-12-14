@@ -24,12 +24,17 @@
 
 ### 📸 Скриншоты
 
+**Главное окно** — настройка статуса Discord с живым предпросмотром, управление музыкой, статистика сессий и мониторинг ПК:
+
 ![Главное окно](assets/main.png)
 
-<p>
-  <img src="assets/overlay.png" alt="Оверлей" width="460" />
-  <img src="assets/discord.png" alt="Статус в Discord" width="320" />
-</p>
+**Компактный оверлей поверх игры** — нагрузка CPU/RAM/GPU, FPS, таймер и переключение треков без сворачивания игры:
+
+<p><img src="assets/overlay.png" alt="Компактный оверлей" width="520" /></p>
+
+**Активность в профиле Discord** — автоматический игровой статус с таймером и текущий трек:
+
+<p><img src="assets/discord.png" alt="Статус в Discord" width="360" /></p>
 
 ### 📥 Установка
 
@@ -71,12 +76,17 @@ python vodka_rpc.py
 
 ### 📸 Screenshots
 
+**Main window** — Discord status customization with live preview, music controls, session stats, and real-time hardware monitoring:
+
 ![Main window](assets/main.png)
 
-<p>
-  <img src="assets/overlay.png" alt="In-game overlay" width="460" />
-  <img src="assets/discord.png" alt="Discord Rich Presence" width="320" />
-</p>
+**Compact in-game overlay** — CPU/RAM/GPU load, FPS, session timer, and media controls without Alt-Tabbing:
+
+<p><img src="assets/overlay.png" alt="In-game overlay" width="520" /></p>
+
+**Discord profile activity** — automatic game presence with elapsed timer and currently playing track:
+
+<p><img src="assets/discord.png" alt="Discord Rich Presence" width="360" /></p>
 
 ### 📥 Installation
 
