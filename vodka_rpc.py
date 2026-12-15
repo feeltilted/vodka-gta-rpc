@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes
 import datetime
 import gc
+import hashlib
 import io
 import json
 import os
@@ -47,13 +48,19 @@ except Exception as _e:
 # ==============================================================================
 # НАСТРОЙКИ РЕЛИЗА
 # ==============================================================================
-APP_VERSION = "3.1.2"
-APP_BUILD_DATE = "14.12.2026"
+APP_VERSION = "3.1.3"
+APP_BUILD_DATE = "15.12.2026"
 EMBEDDED_CLIENT_ID = "1581312095171903622"
 EMBEDDED_MUSIC_CLIENT_ID = "1581415534044389438"
 GITHUB_PROFILE_URL = "https://github.com/feeltilted"
 GITHUB_REPO = "feeltilted/vodka-gta-rpc"
 APP_CHANGELOG = (
+    ("v3.1.3", "15.12.2026", (
+        "Проверка целостности SHA-256 при автоматическом обновлении программы",
+        "Поддержка нескольких мониторов в ПКМ-меню оверлея и привязка к углам текущего монитора",
+        "Фильтрация системных процессов Windows в автоопределении игры и наглядный пик температуры GPU в истории сессий",
+        "Убран лишний ползунок интервала проверки в «Общих» (работает оптимальный автоинтервал)",
+    )),
     ("v3.1.2", "14.12.2026", (
         "Обновлён интерфейс автообновления: отдельное окно со списком изменений, читаемая кнопка «Обновить до v...» с подсказкой и проценты без лишних символов",
         "Исправлен автоматический перезапуск программы после обновления и сохранение иконки окна при смене языка",
@@ -136,6 +143,12 @@ APP_CHANGELOG = (
 )
 
 APP_CHANGELOG_EN = (
+    ("v3.1.3", "15.12.2026", (
+        "SHA-256 integrity verification for automatic OTA updates",
+        "Multi-monitor support in the overlay right-click menu and per-monitor corner snapping",
+        "Filtered out Windows system processes from game auto-detect and highlighted peak GPU temperature in session history",
+        "Removed the redundant check-interval slider from General settings (smart default interval used automatically)",
+    )),
     ("v3.1.2", "14.12.2026", (
         "Improved auto-update UI: release notes popup, readable 'Update to v...' button with tooltip, and clean download progress",
         "Fixed automatic app relaunch after silent updates and preserved the taskbar icon when switching language",
@@ -226,7 +239,7 @@ TRANSP_KEY = "#010101"
 RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_REG_NAME = "VodkaGTA6RPC"
 MUTEX_NAME = "Local\\VodkaGTA6RPC_SingleInstance_v2"
-APP_USER_MODEL_ID = "VodkaTools.GTA6DiscordRPC.312"
+APP_USER_MODEL_ID = "VodkaTools.GTA6DiscordRPC.313"
 APP_DISPLAY_NAME = "VODKA GTA RPC"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
@@ -358,8 +371,6 @@ DEFAULT_CONFIG = {
     "screenshot_hotkey_mods": MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
     "screenshot_hotkey_vk": 0x53,
     "screenshot_format": "png",
-    "anti_reset_timer": True,
-    "check_interval_sec": 5,
     "minimize_to_tray": True,
     "start_minimized": False,
     "first_run_prompted": False,
@@ -692,7 +703,7 @@ def build_tray_icon_set(idle_rgba) -> dict[str, Image.Image]:
     return out
 
 
-def check_github_update() -> tuple[str, str, str, str] | None:
+def check_github_update() -> tuple[str, str, str, str, str] | None:
     repo = GITHUB_REPO.strip().strip("/")
     if not repo or "/" not in repo:
         return None
@@ -701,14 +712,21 @@ def check_github_update() -> tuple[str, str, str, str] | None:
         data = json.loads(_http_get(f"https://api.github.com/repos/{repo}/releases/latest"))
         tag, url = str(data.get("tag_name", "")).strip(), str(data.get("html_url", "")).strip()
         body = str(data.get("body", "") or "").strip()
-        dl_url = ""
+        dl_url, sha256 = "", ""
         for asset in data.get("assets", []):
             name = str(asset.get("name", "")).lower()
             if name.endswith(".exe") and "setup" in name:
                 dl_url = str(asset.get("browser_download_url", "")).strip()
+                dig = str(asset.get("digest", "") or "").strip().lower()
+                if dig.startswith("sha256:") and len(dig) == 71:
+                    sha256 = dig[7:]
                 break
+        if not sha256 and body:
+            m = re.search(r"sha[-_]?256\s*[:=]\s*`?([0-9a-fA-F]{64})`?", body)
+            if m:
+                sha256 = m.group(1).lower()
         if tag and url and ver(tag) > ver(APP_VERSION):
-            return tag, url, dl_url, body
+            return tag, url, dl_url, body, sha256
     except Exception:
         try:
             req = urllib.request.Request(f"https://github.com/{repo}/releases/latest", headers={"User-Agent": f"VodkaGTA6RPC/{APP_VERSION}"})
@@ -716,7 +734,7 @@ def check_github_update() -> tuple[str, str, str, str] | None:
                 final_url = resp.geturl()
             tag = final_url.rstrip("/").split("/")[-1]
             if tag and ver(tag) > ver(APP_VERSION):
-                return tag, final_url, "", ""
+                return tag, final_url, "", "", ""
         except Exception:
             pass
     return None
@@ -774,6 +792,36 @@ def is_discord_running() -> bool:
         return any(name.lower() in DISCORD_PROCS for _, name in iter_win32_processes())
     except Exception:
         return False
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
+
+def get_all_monitors() -> list[tuple[int, int, int, int]]:
+    """Возвращает рабочие области (left, top, right, bottom) всех подключённых мониторов."""
+    mons: list[tuple[int, int, int, int]] = []
+    try:
+        cb_t = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+        def _cb(hmon, _hdc, _lprect, _data):
+            mi = _MONITORINFO()
+            mi.cbSize = ctypes.sizeof(_MONITORINFO)
+            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                r = mi.rcWork
+                mons.append((r.left, r.top, r.right, r.bottom))
+            return 1
+
+        user32.EnumDisplayMonitors(0, 0, cb_t(_cb), 0)
+        mons.sort(key=lambda r: (r[0], r[1]))
+    except Exception:
+        pass
+    return mons
 
 
 def is_rect_on_any_monitor(x: int, y: int, w: int, h: int) -> bool:
@@ -3970,16 +4018,65 @@ class VodkaRPCApp(ctk.CTk):
         self.settings_sub_frames = [tab_gen, tab_ov]
 
         # ===== Подвкладка 1: Общие =====
+        # Нижние кнопки и блок AFK упакованы с side="bottom" первыми, чтобы они
+        # никогда не обрезались, а верхняя карточка равномерно заполняла остаток высоты.
+        btns = ctk.CTkFrame(tab_gen, fg_color="transparent")
+        btns.pack(side="bottom", fill="x", padx=6, pady=(0, 4))
+        btns.grid_columnconfigure(0, weight=1, uniform="s_btns")
+        btns.grid_columnconfigure(1, weight=1, uniform="s_btns")
+        b_data = ctk.CTkButton(btns, text=L("Папка данных", "Data Folder"), height=34, fg_color=t["bg_input"], hover_color=t["bg_hover"],
+                               text_color=t["text_main"], font=ui_font(12), command=lambda: os.startfile(get_data_dir()))
+        b_data.grid(row=0, column=0, sticky="ew", padx=(0, 5), pady=(0, 6))
+        self._tooltips.append(HoverTooltip(b_data, lambda: L("Открыть папку с настройками, статистикой и файлами программы", "Open folder with settings, stats, and app data")))
+
+        b_scr = ctk.CTkButton(btns, text=L("Скриншоты", "Screenshots"), height=34, fg_color=t["bg_input"], hover_color=t["bg_hover"],
+                              text_color=t["text_main"], font=ui_font(12), command=self._open_screenshots_dir)
+        b_scr.grid(row=0, column=1, sticky="ew", padx=(5, 0), pady=(0, 6))
+        self._tooltips.append(HoverTooltip(b_scr, lambda: L("Открыть папку с сохранёнными скриншотами игры", "Open folder with saved game screenshots")))
+
+        b_wiz = ctk.CTkButton(btns, text=L("Мастер настройки", "Quick Setup"), height=34, fg_color=t["bg_input"], hover_color=t["bg_hover"],
+                              text_color=t["accent_alt"], font=ui_font(12, True), command=lambda: FirstRunDialog(self, from_settings=True))
+        b_wiz.grid(row=1, column=0, sticky="ew", padx=(0, 5))
+        self._tooltips.append(HoverTooltip(b_wiz, lambda: L("Открыть окно быстрой настройки (тема, лаунчер, счётчик FPS)", "Open Quick Setup window (theme, launcher, FPS counter)")))
+
+        b_rst = ctk.CTkButton(btns, text=L("Сброс настроек", "Reset Settings"), height=34, fg_color="#331922", hover_color=t["red"],
+                              text_color="#ff8a84", font=ui_font(12), command=self._reset_config)
+        b_rst.grid(row=1, column=1, sticky="ew", padx=(5, 0))
+        self._tooltips.append(HoverTooltip(b_rst, lambda: L("Вернуть все настройки к стандартным (статистика времени сохранится)", "Restore all settings to defaults (playtime stats are kept)")))
+
+        afk = ctk.CTkFrame(tab_gen, fg_color=t["bg_input"], corner_radius=12)
+        afk.pack(side="bottom", fill="x", padx=6, pady=(0, 8))
+        ar1 = ctk.CTkFrame(afk, fg_color="transparent")
+        ar1.pack(fill="x", padx=12, pady=(10, 5))
+        self.afk_var = ctk.BooleanVar(value=False)
+        afk_sw = ctk.CTkSwitch(ar1, text=L("Авто-AFK при простое", 'Auto-AFK when idle'), variable=self.afk_var, command=self._on_instant_chg,
+                               progress_color=t["accent_alt"], font=ui_font(12, True))
+        afk_sw.pack(side="left")
+        self._tooltips.append(
+            HoverTooltip(afk_sw, lambda: L("Отслеживает бездействие мыши и клавиатуры: если отойдёшь от ПК, статус скроется или сменится на AFK, а при возвращении восстановится сам", 'Tracks mouse & keyboard idle time: hides status or shows AFK while away, then restores automatically'))
+        )
+        self.afk_min_combo = ctk.CTkComboBox(ar1, width=84, height=28, values=[L(f"{m} мин", f"{m} min") for m in AFK_MINUTES],
+                                             fg_color=t["bg_main"], border_color=t["border"], button_color=t["accent_sec"],
+                                             dropdown_fg_color=t["bg_card"], font=ui_font(11), command=lambda _: self._on_instant_chg())
+        self.afk_min_combo.pack(side="right")
+        ar2 = ctk.CTkFrame(afk, fg_color="transparent")
+        ar2.pack(fill="x", padx=12, pady=(3, 10))
+        ctk.CTkLabel(ar2, text=L("Действие в AFK", 'AFK Action'), font=ui_font(11), height=22, text_color=t["text_muted"]).pack(side="left")
+        self.afk_mode_btns = self._make_pill_selector(ar2, _ui_afk_modes(), self.config_data.get("afk_mode", "hide"), self._set_afk_mode, btn_w=108)
+
         tc = ctk.CTkFrame(tab_gen, fg_color=t["bg_input"], corner_radius=12)
-        tc.pack(fill="x", padx=6, pady=(2, 8))
-        lr = ctk.CTkFrame(tc, fg_color="transparent")
-        lr.pack(fill="x", padx=12, pady=(9, 4))
+        tc.pack(side="top", fill="both", expand=True, padx=6, pady=(2, 8))
+        tc_in = ctk.CTkFrame(tc, fg_color="transparent")
+        tc_in.pack(fill="both", expand=True, padx=12, pady=8)
+
+        lr = ctk.CTkFrame(tc_in, fg_color="transparent")
+        lr.pack(fill="x", expand=True)
         ctk.CTkLabel(lr, text=L("Язык / Language", "Language / Язык"), font=ui_font(12, True), height=22).pack(side="left")
         self.lang_btns = self._make_pill_selector(lr, {"ru": "Русский", "en": "English"},
                                                   self.config_data.get("lang", "ru"), self._on_lang_chg, btn_w=78)
 
-        tr = ctk.CTkFrame(tc, fg_color="transparent")
-        tr.pack(fill="x", padx=12, pady=(4, 6))
+        tr = ctk.CTkFrame(tc_in, fg_color="transparent")
+        tr.pack(fill="x", expand=True)
         ctk.CTkLabel(tr, text=L("Тема", "Theme"), font=ui_font(12, True), height=22).pack(side="left")
         self.theme_btns = self._make_pill_selector(tr, {k: v["label"] for k, v in THEMES.items()},
                                                    self.config_data.get("theme", "vice_pink"), self._on_theme_chg, btn_w=88)
@@ -3990,32 +4087,32 @@ class VodkaRPCApp(ctk.CTk):
             ("overlay", L("Хоткей оверлея", "Overlay Hotkey"), L("Показывает или прячет полоску оверлея поверх игры", "Toggles the compact overlay strip over your game")),
             ("screenshot", L("Скриншот игры", "Game Screenshot"), L("Чистый кадр без оверлея в Изображения и буфер (Ctrl+V)", "Clean capture without overlay to Pictures & clipboard")),
         ):
-            hkr = ctk.CTkFrame(tc, fg_color="transparent")
-            hkr.pack(fill="x", padx=12, pady=(4, 5))
+            hkr = ctk.CTkFrame(tc_in, fg_color="transparent")
+            hkr.pack(fill="x", expand=True)
             hkl = ctk.CTkFrame(hkr, fg_color="transparent")
             hkl.pack(side="left", fill="x", expand=True, padx=(0, 8))
-            ctk.CTkLabel(hkl, text=hk_title, font=ui_font(12, True), height=19, anchor="w").pack(anchor="w")
-            ctk.CTkLabel(hkl, text=hk_desc, font=ui_font(10), height=15, text_color=t["text_muted"], anchor="w").pack(anchor="w")
+            ctk.CTkLabel(hkl, text=hk_title, font=ui_font(12, True), height=20, anchor="w").pack(anchor="w")
+            ctk.CTkLabel(hkl, text=hk_desc, font=ui_font(10), height=16, text_color=t["text_muted"], anchor="w").pack(anchor="w")
             hkc = ctk.CTkFrame(hkr, fg_color="transparent")
             hkc.pack(side="right")
-            hb = ctk.CTkButton(hkc, text=L("Выключено", "Off"), width=138, height=28, corner_radius=8, fg_color=t["bg_main"],
+            hb = ctk.CTkButton(hkc, text=L("Выключено", "Off"), width=138, height=30, corner_radius=8, fg_color=t["bg_main"],
                                hover_color=t["bg_hover"], border_width=1, border_color=t["border"], text_color=t["text_main"],
                                font=ui_font(11, True), command=lambda k=hk_key: self._start_hk_rec(k))
             hb.pack(side="left", padx=(0, 4))
             self.hk_btns[hk_key] = hb
-            ctk.CTkButton(hkc, text="✕", width=28, height=28, corner_radius=8, fg_color=t["bg_main"], hover_color=t["red"],
+            ctk.CTkButton(hkc, text="✕", width=30, height=30, corner_radius=8, fg_color=t["bg_main"], hover_color=t["red"],
                           border_width=1, border_color=t["border"], text_color=t["text_muted"],
                           command=lambda k=hk_key: self._clear_hk(k)).pack(side="left")
         self.hk_stealth_btn = self.hk_btns["stealth"]
         self.hk_overlay_btn = self.hk_btns["overlay"]
         self.hk_screenshot_btn = self.hk_btns["screenshot"]
 
-        sfmt_row = ctk.CTkFrame(tc, fg_color="transparent")
-        sfmt_row.pack(fill="x", padx=12, pady=(4, 9))
+        sfmt_row = ctk.CTkFrame(tc_in, fg_color="transparent")
+        sfmt_row.pack(fill="x", expand=True)
         sfmt_l = ctk.CTkFrame(sfmt_row, fg_color="transparent")
         sfmt_l.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ctk.CTkLabel(sfmt_l, text=L("Формат скриншота", "Screenshot Format"), font=ui_font(12, True), height=19, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(sfmt_l, text=L("PNG – без потерь, JPG – в 5–8 раз легче для Telegram и Discord", "PNG – lossless, JPG – 5–8x smaller for Telegram & Discord"), font=ui_font(10), height=15, text_color=t["text_muted"], anchor="w").pack(anchor="w")
+        ctk.CTkLabel(sfmt_l, text=L("Формат скриншота", "Screenshot Format"), font=ui_font(12, True), height=20, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(sfmt_l, text=L("PNG – без потерь, JPG – в 5–8 раз легче для Telegram и Discord", "PNG – lossless, JPG – 5–8x smaller for Telegram & Discord"), font=ui_font(10), height=16, text_color=t["text_muted"], anchor="w").pack(anchor="w")
         sfmt_pills = ctk.CTkFrame(sfmt_row, fg_color=t["bg_main"], corner_radius=8, border_width=1, border_color=t["border"])
         sfmt_pills.pack(side="right")
         self.sfmt_btns: dict[str, ctk.CTkButton] = {}
@@ -4023,7 +4120,7 @@ class VodkaRPCApp(ctk.CTk):
         for fk, flbl in (("png", "PNG"), ("jpg", "JPG")):
             sel = (cur_sfmt == fk)
             fb = ctk.CTkButton(
-                sfmt_pills, text=flbl, width=54, height=25, corner_radius=6,
+                sfmt_pills, text=flbl, width=54, height=26, corner_radius=6,
                 fg_color=t["accent"] if sel else "transparent",
                 hover_color=t["accent_hover"] if sel else t["bg_hover"],
                 text_color=t["accent_text"] if sel else t["text_muted"],
@@ -4031,58 +4128,6 @@ class VodkaRPCApp(ctk.CTk):
             )
             fb.pack(side="left", padx=2, pady=2)
             self.sfmt_btns[fk] = fb
-
-        afk = ctk.CTkFrame(tab_gen, fg_color=t["bg_input"], corner_radius=12)
-        afk.pack(fill="x", padx=6, pady=(0, 8))
-        ar1 = ctk.CTkFrame(afk, fg_color="transparent")
-        ar1.pack(fill="x", padx=12, pady=(8, 4))
-        self.afk_var = ctk.BooleanVar(value=False)
-        afk_sw = ctk.CTkSwitch(ar1, text=L("Авто-AFK при простое", 'Auto-AFK when idle'), variable=self.afk_var, command=self._on_instant_chg,
-                               progress_color=t["accent_alt"], font=ui_font(12, True))
-        afk_sw.pack(side="left")
-        self._tooltips.append(
-            HoverTooltip(afk_sw, lambda: L("Отслеживает бездействие мыши и клавиатуры: если отойдёшь от ПК, статус скроется или сменится на AFK, а при возвращении восстановится сам", 'Tracks mouse & keyboard idle time: hides status or shows AFK while away, then restores automatically'))
-        )
-        self.afk_min_combo = ctk.CTkComboBox(ar1, width=84, height=26, values=[L(f"{m} мин", f"{m} min") for m in AFK_MINUTES],
-                                             fg_color=t["bg_main"], border_color=t["border"], button_color=t["accent_sec"],
-                                             dropdown_fg_color=t["bg_card"], font=ui_font(11), command=lambda _: self._on_instant_chg())
-        self.afk_min_combo.pack(side="right")
-        ar2 = ctk.CTkFrame(afk, fg_color="transparent")
-        ar2.pack(fill="x", padx=12, pady=(2, 8))
-        ctk.CTkLabel(ar2, text=L("Действие в AFK", 'AFK Action'), font=ui_font(11), height=22, text_color=t["text_muted"]).pack(side="left")
-        self.afk_mode_btns = self._make_pill_selector(ar2, _ui_afk_modes(), self.config_data.get("afk_mode", "hide"), self._set_afk_mode, btn_w=108)
-
-        sb = ctk.CTkFrame(tab_gen, fg_color=t["bg_input"], corner_radius=12)
-        sb.pack(fill="x", padx=6, pady=(0, 8))
-        self.int_lbl = ctk.CTkLabel(sb, text=L("Интервал проверки игры: 5 сек", 'Game check interval: 5 sec'), font=ui_font(11, True), height=20)
-        self.int_lbl.pack(anchor="w", padx=12, pady=(7, 2))
-        self.int_slider = ctk.CTkSlider(sb, from_=3, to=30, number_of_steps=27, progress_color=t["accent_alt"],
-                                        button_color=t["accent"], button_hover_color=t["accent_hover"], command=self._on_int_slide)
-        self.int_slider.pack(fill="x", padx=12, pady=(2, 9))
-
-        btns = ctk.CTkFrame(tab_gen, fg_color="transparent")
-        btns.pack(fill="x", padx=6, pady=(2, 4))
-        btns.grid_columnconfigure(0, weight=1, uniform="s_btns")
-        btns.grid_columnconfigure(1, weight=1, uniform="s_btns")
-        b_data = ctk.CTkButton(btns, text=L("Папка данных", "Data Folder"), height=32, fg_color=t["bg_input"], hover_color=t["bg_hover"],
-                               text_color=t["text_main"], font=ui_font(11), command=lambda: os.startfile(get_data_dir()))
-        b_data.grid(row=0, column=0, sticky="ew", padx=(0, 5), pady=(0, 6))
-        self._tooltips.append(HoverTooltip(b_data, lambda: L("Открыть папку с настройками, статистикой и файлами программы", "Open folder with settings, stats, and app data")))
-
-        b_scr = ctk.CTkButton(btns, text=L("Скриншоты", "Screenshots"), height=32, fg_color=t["bg_input"], hover_color=t["bg_hover"],
-                              text_color=t["text_main"], font=ui_font(11), command=self._open_screenshots_dir)
-        b_scr.grid(row=0, column=1, sticky="ew", padx=(5, 0), pady=(0, 6))
-        self._tooltips.append(HoverTooltip(b_scr, lambda: L("Открыть папку с сохранёнными скриншотами игры", "Open folder with saved game screenshots")))
-
-        b_wiz = ctk.CTkButton(btns, text=L("Мастер настройки", "Quick Setup"), height=32, fg_color=t["bg_input"], hover_color=t["bg_hover"],
-                              text_color=t["accent_alt"], font=ui_font(11, True), command=lambda: FirstRunDialog(self, from_settings=True))
-        b_wiz.grid(row=1, column=0, sticky="ew", padx=(0, 5))
-        self._tooltips.append(HoverTooltip(b_wiz, lambda: L("Открыть окно быстрой настройки (тема, лаунчер, счётчик FPS)", "Open Quick Setup window (theme, launcher, FPS counter)")))
-
-        b_rst = ctk.CTkButton(btns, text=L("Сброс настроек", "Reset Settings"), height=32, fg_color="#331922", hover_color=t["red"],
-                              text_color="#ff8a84", font=ui_font(11), command=self._reset_config)
-        b_rst.grid(row=1, column=1, sticky="ew", padx=(5, 0))
-        self._tooltips.append(HoverTooltip(b_rst, lambda: L("Вернуть все настройки к стандартным (статистика времени сохранится)", "Restore all settings to defaults (playtime stats are kept)")))
 
         # ===== Подвкладка 2: Оверлей и система =====
         fps_box = ctk.CTkFrame(tab_ov, fg_color=t["bg_input"], corner_radius=12)
@@ -4441,6 +4486,16 @@ class VodkaRPCApp(ctk.CTk):
         else:
             _fade_out(1)
 
+    def _current_ov_monitor(self, mons: list[tuple[int, int, int, int]]) -> tuple[int, int, int, int]:
+        if not mons:
+            return (0, 0, self.winfo_screenwidth(), self.winfo_screenheight())
+        cx = self.winfo_x() + (self.winfo_width() or self._ov_target_size[0]) // 2
+        cy = self.winfo_y() + (self.winfo_height() or self._ov_target_size[1]) // 2
+        for r in mons:
+            if r[0] <= cx <= r[2] and r[1] <= cy <= r[3]:
+                return r
+        return mons[0]
+
     def _show_ov_corner_menu(self, e):
         if not self._overlay_mode:
             return
@@ -4449,6 +4504,14 @@ class VodkaRPCApp(ctk.CTk):
                     activeforeground=t["accent_text"], bd=0, relief="flat")
         for lbl, corner in ((L("Центр сверху", 'Top Center'), "tc"), (L("Левый верх", 'Top Left'), "tl"), (L("Правый верх", 'Top Right'), "tr"), (L("Левый низ", 'Bottom Left'), "bl"), (L("Правый низ", 'Bottom Right'), "br")):
             m.add_command(label=lbl, command=lambda c=corner: self._snap_ov_corner(c))
+        mons = get_all_monitors()
+        if len(mons) > 1:
+            cur_mon = self._current_ov_monitor(mons)
+            m.add_separator()
+            for idx, r in enumerate(mons, 1):
+                mark = "✓ " if r == cur_mon else ""
+                lbl = L(f"{mark}Монитор {idx} ({r[2]-r[0]}×{r[3]-r[1]})", f"{mark}Monitor {idx} ({r[2]-r[0]}×{r[3]-r[1]})")
+                m.add_command(label=lbl, command=lambda mr=r: self._snap_ov_corner("tr", mr))
         try:
             m.tk_popup(e.x_root, e.y_root)
         finally:
@@ -4551,17 +4614,20 @@ class VodkaRPCApp(ctk.CTk):
 
         _step(1)
 
-    def _snap_ov_corner(self, corner: str):
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+    def _snap_ov_corner(self, corner: str, mon_rect: tuple[int, int, int, int] | None = None):
+        if mon_rect is None:
+            mon_rect = self._current_ov_monitor(get_all_monitors())
+        ml, mt, mr, mb = mon_rect
+        mw, mh = max(200, mr - ml), max(200, mb - mt)
         w, h = self.winfo_width() or self._ov_target_size[0], self.winfo_height() or self._ov_target_size[1]
         pad = 14
         if "c" in corner:
-            x = max(pad, (sw - w) // 2)
+            x = ml + max(pad, (mw - w) // 2)
         elif "l" in corner:
-            x = pad
+            x = ml + pad
         else:
-            x = max(pad, sw - w - pad)
-        y = pad if "t" in corner else max(pad, sh - h - 56)
+            x = ml + max(pad, mw - w - pad)
+        y = (mt + pad) if "t" in corner else (mt + max(pad, mh - h - pad))
         self.geometry(f"+{x}+{y}")
         self._save_overlay_pos()
 
@@ -4903,9 +4969,6 @@ class VodkaRPCApp(ctk.CTk):
             self._sync_screenshot_fmt_pills()
             self._update_pause_label()
 
-            iv = max(3, min(30, int(c.get("check_interval_sec", 5))))
-            self.int_slider.set(iv)
-            self.int_lbl.configure(text=L(f"Интервал проверки игры: {iv} сек", f"Game check interval: {iv} sec"))
             op = max(35, min(100, int(c.get("overlay_opacity", 75))))
             self.ov_op_slider.set(op)
             self.ov_op_lbl.configure(text=L(f"Прозрачность оверлея в покое: {op}%", f"Overlay idle opacity: {op}%"))
@@ -5271,11 +5334,9 @@ class VodkaRPCApp(ctk.CTk):
             "afk_enabled": bool(self.afk_var.get()),
             "afk_minutes": int(afk_raw) if afk_raw else 15,
             "return_from_overlay_on_exit": bool(self.ret_ov_var.get()),
-            "anti_reset_timer": True,
             "auto_check_updates": bool(self.auto_upd_var.get()),
             "auto_mute_alttab": bool(self.alttab_mute_var.get()),
             "fps_monitor_enabled": bool(self.fps_mon_var.get()),
-            "check_interval_sec": int(round(self.int_slider.get())),
             "minimize_to_tray": bool(self.min_tray_var.get()),
             "start_minimized": bool(self.start_min_var.get()),
         })
@@ -5684,8 +5745,33 @@ class VodkaRPCApp(ctk.CTk):
 
         threading.Thread(target=_work, daemon=True).start()
 
+    _SYS_PROC_IGNORE = frozenset({
+        "ai.exe", "aggregatorhost.exe", "applicationframehost.exe", "audiodg.exe",
+        "backgroundtaskhost.exe", "cmd.exe", "comppkgsrv.exe", "conhost.exe",
+        "crossdeviceservice.exe", "csrss.exe", "ctfmon.exe", "dashost.exe",
+        "discord.exe", "dllhost.exe", "dwm.exe", "explorer.exe", "fontdrvhost.exe",
+        "lsaiso.exe", "lsass.exe", "mousocoreworker.exe", "msedgewebview2.exe",
+        "msmpeng.exe", "nissrv.exe", "nvcontainer.exe", "nvdisplay.container.exe",
+        "nvidia share.exe", "nvidia web helper.exe", "openconsole.exe",
+        "phoneexperiencehost.exe", "powershell.exe", "presentmon.exe",
+        "rtkauduservice64.exe", "runtimebroker.exe", "searchapp.exe", "searchhost.exe",
+        "searchindexer.exe", "securityhealthservice.exe", "securityhealthsystray.exe",
+        "services.exe", "shellexperiencehost.exe", "sihost.exe", "smartscreen.exe",
+        "smss.exe", "spoolsv.exe", "startmenuexperiencehost.exe", "svchost.exe",
+        "systemsettings.exe", "taskhostw.exe", "textinputhost.exe", "tiworker.exe",
+        "trustedinstaller.exe", "update.exe", "useroobebroker.exe", "vodka_gta_rpc.exe",
+        "widgets.exe", "widgetservice.exe", "windowsterminal.exe", "wininit.exe",
+        "winlogon.exe", "wmiprvse.exe", "wudfhost.exe",
+    })
+
     def _refresh_process_list(self):
-        procs = sorted({name for _, name in iter_win32_processes() if name.lower().endswith(".exe")}, key=str.lower)
+        procs = sorted(
+            {
+                name for _, name in iter_win32_processes()
+                if name.lower().endswith(".exe") and name.lower() not in self._SYS_PROC_IGNORE
+            },
+            key=str.lower,
+        )
         self.proc_combo.configure(values=procs or [L("Нет процессов", 'No processes')])
         self.proc_combo.set(procs[0] if procs else L("Нет процессов", 'No processes'))
 
@@ -5731,11 +5817,6 @@ class VodkaRPCApp(ctk.CTk):
         self._log(L(f"Пойман процесс игры: {name}", f"Caught game process: {name}"))
         self.catch_btn.configure(text=L(f"Поймано: {name[:14]}", f"Caught: {name[:14]}"), fg_color=self.t["green"], state="normal")
         self.after(2400, lambda: self.catch_btn.configure(text=L("Поймать игру (5 сек)", 'Catch Game (5s)'), fg_color=self.t["accent_sec"]))
-
-    def _on_int_slide(self, v):
-        self.int_lbl.configure(text=L(f"Интервал проверки игры: {int(round(float(v)))} сек", f"Game check interval: {int(round(float(v)))} sec"))
-        if not self._loading_fields:
-            self._schedule_autosave(400, True)
 
     def _reset_config(self):
         def _do_reset():
@@ -6067,7 +6148,7 @@ class VodkaRPCApp(ctk.CTk):
     def _update_btn_label(self, tag: str) -> str:
         return L(f"Обновить до {tag}", f"Update to {tag}")
 
-    def _show_update_dialog(self, tag: str, html_url: str, dl_url: str = "", body: str = ""):
+    def _show_update_dialog(self, tag: str, html_url: str, dl_url: str = "", body: str = "", expected_sha256: str = ""):
         if getattr(self, "_ota_running", False):
             return
         old = getattr(self, "_upd_dialog", None)
@@ -6122,7 +6203,7 @@ class VodkaRPCApp(ctk.CTk):
 
         def _go_update():
             _close()
-            self._start_ota_update(tag, html_url, dl_url)
+            self._start_ota_update(tag, html_url, dl_url, expected_sha256)
 
         ctk.CTkButton(
             btns, text=L("Обновить сейчас", "Update Now"), height=34, font=ui_font(12, True),
@@ -6144,7 +6225,7 @@ class VodkaRPCApp(ctk.CTk):
         win.protocol("WM_DELETE_WINDOW", _close)
         self._present_toplevel(win, 456, 316, grab=True)
 
-    def _start_ota_update(self, tag: str, html_url: str, dl_url: str = ""):
+    def _start_ota_update(self, tag: str, html_url: str, dl_url: str = "", expected_sha256: str = ""):
         if not dl_url or not getattr(sys, "frozen", False):
             webbrowser.open(html_url)
             return
@@ -6160,6 +6241,7 @@ class VodkaRPCApp(ctk.CTk):
             tmp_exe = os.path.join(tempfile.gettempdir(), f"VODKA_GTA_RPC_Setup_{tag}.exe")
             try:
                 req = urllib.request.Request(dl_url, headers={"User-Agent": f"VodkaGTA6RPC/{APP_VERSION}"})
+                hasher = hashlib.sha256()
                 with urllib.request.urlopen(req, timeout=60) as r, open(tmp_exe, "wb") as out:
                     total = int(r.headers.get("Content-Length") or 0)
                     got = 0
@@ -6169,6 +6251,7 @@ class VodkaRPCApp(ctk.CTk):
                         if not chunk:
                             break
                         out.write(chunk)
+                        hasher.update(chunk)
                         got += len(chunk)
                         if total > 0:
                             pct = min(99, int(got * 100 / total))
@@ -6177,6 +6260,15 @@ class VodkaRPCApp(ctk.CTk):
                                 self.after(0, lambda p=pct: btn.configure(text=f"{p}%") if (btn and btn.winfo_exists()) else None)
                 if os.path.getsize(tmp_exe) < 500_000:
                     raise RuntimeError("Incomplete installer download")
+                got_sha = hasher.hexdigest().lower()
+                if expected_sha256 and got_sha != expected_sha256.lower():
+                    try:
+                        os.remove(tmp_exe)
+                    except Exception:
+                        pass
+                    raise RuntimeError("SHA-256 checksum mismatch")
+                if expected_sha256:
+                    self._log(L("Проверка SHA-256 пройдена", "SHA-256 verification passed"))
                 subprocess.Popen([
                     tmp_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
                     "/CLOSEAPPLICATIONS",
@@ -6209,18 +6301,18 @@ class VodkaRPCApp(ctk.CTk):
             def _done():
                 b = getattr(self, "upd_check_btn", None)
                 if upd:
-                    tag, url, dl_url, body = upd
+                    tag, url, dl_url, body, sha256 = upd
                     self.update_info = upd
-                    self._add_update_btn(tag, url, dl_url, body)
+                    self._add_update_btn(tag, url, dl_url, body, sha256)
                     if b and b.winfo_exists():
                         b.configure(
                             text=self._update_btn_label(tag),
                             state="normal",
                             text_color=self.t["green"],
-                            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body: self._show_update_dialog(t_, u_, d_, bd_),
+                            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body, sh_=sha256: self._show_update_dialog(t_, u_, d_, bd_, sh_),
                         )
                     self._log(L(f"Доступно обновление: {tag}", f"Update available: {tag}"))
-                    self._show_update_dialog(tag, url, dl_url, body)
+                    self._show_update_dialog(tag, url, dl_url, body, sha256)
                 else:
                     if b and b.winfo_exists():
                         b.configure(text=L("✓ Актуальна", "✓ Up to date"), state="normal", text_color=self.t["green"])
@@ -6399,14 +6491,14 @@ class VodkaRPCApp(ctk.CTk):
 
         win.after(10, _fade_in)
 
-    def _add_update_btn(self, tag, url, dl_url="", body=""):
+    def _add_update_btn(self, tag, url, dl_url="", body="", sha256=""):
         if getattr(self, "_upd_btn", None) and self._upd_btn.winfo_exists():
             return
         btn = ctk.CTkButton(
             self.right_head, text=self._update_btn_label(tag), height=29, font=ui_font(11, True),
             fg_color="#143022", hover_color="#1d4531", text_color=self.t["green"],
             border_width=1, border_color=self.t["green"],
-            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body: self._show_update_dialog(t_, u_, d_, bd_),
+            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body, sh_=sha256: self._show_update_dialog(t_, u_, d_, bd_, sh_),
         )
         if hasattr(self, "launch_btn") and self.launch_btn.winfo_exists():
             btn.pack(side="left", padx=(0, 6), before=self.launch_btn)
@@ -6556,9 +6648,11 @@ class VodkaRPCApp(ctk.CTk):
             pk = ([f"~{it['avg_fps']} FPS"] if it.get("avg_fps") else []) + (
                 [L(f"VRAM {it['peak_vram']} ГБ", f"VRAM {it['peak_vram']} GB")] if it.get("peak_vram") else []
             ) + (
-                [f"{it['peak_temp']}°C"] if it.get("peak_temp") is not None else ([f"GPU {it['peak_gpu']}%"] if it.get("peak_gpu") else [])
+                [L(f"GPU макс {it['peak_temp']}°C", f"GPU max {it['peak_temp']}°C")] if it.get("peak_temp") is not None else ([f"GPU {it['peak_gpu']}%"] if it.get("peak_gpu") else [])
             )
-            ctk.CTkLabel(row, text=" • ".join(pk) if pk else it.get("game", ""), font=ui_font(10), text_color=t["text_muted"]).pack(side="right", padx=8, pady=5)
+            pt_val = it.get("peak_temp")
+            pk_col = t["red"] if (pt_val is not None and pt_val >= 82) else (t["yellow"] if (pt_val is not None and pt_val >= 75) else t["text_muted"])
+            ctk.CTkLabel(row, text=" • ".join(pk) if pk else it.get("game", ""), font=ui_font(10), text_color=pk_col).pack(side="right", padx=8, pady=5)
 
     def _update_stats_ui(self):
         sess = int(time.time() - self._game_session_start) if self._game_session_start else 0
@@ -6982,7 +7076,7 @@ class VodkaRPCApp(ctk.CTk):
                 was_game, last_name = True, g_name
                 self._launcher_pid = self._launcher_gone_since = None
                 self._launcher_exe_name = ""
-                if cfg.get("anti_reset_timer", True) and saved_start and (now - last_close) <= 120:
+                if saved_start and (now - last_close) <= 120:
                     self._game_session_start, sess_start = saved_start, int(saved_start)
                     if self.stats_data.get("history"):
                         self.stats_data["history"].pop(0)
@@ -7061,7 +7155,7 @@ class VodkaRPCApp(ctk.CTk):
                                 last_ui = "nodisc"
                                 self._set_status_ui("idle", L("Нет Discord", 'No Discord'), "red", L("Discord не запущен", 'Discord not running'))
                             self.config_dirty = False
-                            self.wakeup_event.wait(max(3, int(cfg.get("check_interval_sec", 5))))
+                            self.wakeup_event.wait(4)
                             self.wakeup_event.clear()
                             continue
 
@@ -7102,7 +7196,7 @@ class VodkaRPCApp(ctk.CTk):
                 self.config_dirty, last_ui = False, "idle"
                 self._set_status_ui("idle", L("Ожидание", 'Waiting'), "accent", L("Ожидание запуска игры", 'Waiting for game'))
 
-            wait_sec = max(3, int(cfg.get("check_interval_sec", 5)))
+            wait_sec = 4
             if self._launcher_exe_name and not g_found:
                 wait_sec = min(wait_sec, 2.0)
             self.wakeup_event.wait(wait_sec)
