@@ -4,7 +4,8 @@ setlocal
 cd /d "%~dp0"
 
 echo ==================================================
-echo   VODKA GTA RPC v3.1.3 - Release Builder
+set "APP_VER=3.1.4"
+echo   VODKA GTA RPC v%APP_VER% - Release Builder
 echo ==================================================
 echo.
 
@@ -151,13 +152,13 @@ if errorlevel 1 (
 )
 
 echo Computing SHA-256 checksum...
-"%PY_EXE%" -c "import hashlib, pathlib; p=pathlib.Path(r'release\VODKA_GTA_RPC_Setup_v3.1.3.exe'); h=hashlib.sha256(p.read_bytes()).hexdigest(); pathlib.Path(r'release\SHA256.txt').write_text(f'SHA-256: {h}\n', encoding='utf-8'); print('SHA-256:', h)"
+"%PY_EXE%" -c "import hashlib, pathlib; p=pathlib.Path(r'release\VODKA_GTA_RPC_Setup_v%APP_VER%.exe'); h=hashlib.sha256(p.read_bytes()).hexdigest(); pathlib.Path(r'release\SHA256.txt').write_text(f'SHA-256: {h}\n', encoding='utf-8'); print('SHA-256:', h)"
 
 echo.
 if exist "%LOCALAPPDATA%\Programs\VODKA GTA RPC\VODKA_GTA_RPC.exe" (
     echo [3/3] Updating installed VODKA GTA RPC silently ^(no clicks needed^)...
     taskkill /f /im VODKA_GTA_RPC.exe >nul 2>&1
-    start /wait "" "release\VODKA_GTA_RPC_Setup_v3.1.3.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS
+    start /wait "" "release\VODKA_GTA_RPC_Setup_v%APP_VER%.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS
     echo.
     echo ==================================================
     echo   DONE! App updated and relaunched automatically!

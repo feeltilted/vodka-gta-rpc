@@ -3,7 +3,7 @@
 ; Supports silent OTA auto-updates via GitHub Releases.
 
 #define MyAppName "VODKA GTA RPC"
-#define MyAppVersion "3.1.3"
+#define MyAppVersion "3.1.4"
 #define MyAppPublisher "feeltilted"
 #define MyAppURL "https://github.com/feeltilted/vodka-gta-rpc"
 #define MyAppExeName "VODKA_GTA_RPC.exe"
