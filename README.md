@@ -16,7 +16,7 @@
 ### ✨ Возможности
 
 - **Discord Rich Presence** — автоматическое определение запущенной игры (`VODKA.exe`, `GTA6.exe`, `LarpCity.exe` и любые свои процессы), таймер сессии с защитой от сброса при краше (до 2 минут), режим «Невидимки» и авто-AFK.
-- **Музыка в Discord и оверлее** — захват текущего трека из, Я.Музыки, SoundCloud, YouTube Music, браузера и других плееров через Windows SMTC, переключение треков и бегущая строка прямо в оверлее.
+- **Музыка в Discord и оверлее** — захват текущего трека из Spotify, Яндекс Музыки, браузера и других плееров через Windows SMTC, переключение треков и бегущая строка прямо в оверлее.
 - **Компактный оверлей поверх игры** — конструктор показателей (`CPU`, `RAM`, `GPU`, `FPS`, `1% Low`, `Часы`), настраиваемая прозрачность в покое, привязка к углам или «Центр сверху», регулировка громкости игры колёсиком мыши.
 - **FPS и 1% Low (Intel PresentMon)** — встроенная загрузка официального [Intel PresentMon](https://github.com/GameTechDev/PresentMon) и запись среднего FPS в историю сессий.
 - **Скриншоты и утилиты** — чистый скриншот игры без оверлея по хоткею (`PNG` / `JPG` с копированием в буфер), авто-мут игры при `Alt+Tab`, Game Boost (автоприоритет процесса), 3 темы оформления (`Vice Pink`, `Discord Dark`, `Monochrome`) и интерфейс на русском / английском.
@@ -49,8 +49,8 @@
   Для чтения кадров через Intel PresentMon требуются права администратора. Включите счётчик во вкладке *Настройки → Оверлей и система* и нажмите **«Запустить от админа»** (или откройте *Инфо и логи → Диагностика*).
 - **Где хранятся настройки и скриншоты?**
   Настройки и статистика: `%AppData%\VODKA GTA RPC\`. Скриншоты: папка *Изображения\VODKA GTA RPC* (быстрые кнопки есть внизу вкладки *Настройки*).
-- **Почему антивирус или VirusTotal может показать эвристическое предупреждение?**
-  Установщик собран на Python (PyInstaller + Inno Setup) без платной цифровой подписи, поэтому отдельные ML/эвристические фильтры иногда выдают ложные срабатывания (`HEUR:Trojan.Python...`). Весь исходный код открыт в `vodka_rpc.py` — вы всегда можете проверить его или собрать `.exe` самостоятельно через `build_release.bat`.
+- **Почему на VirusTotal могут быть 1–2 срабатывания (например, Arctic Wolf)?**
+  Установщик собран на Python (PyInstaller + Inno Setup) без платной цифровой подписи, поэтому отдельные агрессивные ML/облачные сканеры (вроде `Arctic Wolf`) иногда выдают ложные пометки `Unsafe`, при этом все основные антивирусы (Windows Defender, Kaspersky, Dr.Web, ESET, BitDefender и др.) показывают полную чистоту. Весь исходный код открыт в `vodka_rpc.py` — вы всегда можете проверить его или собрать `.exe` самостоятельно через `build_release.bat`.
 
 ### 🛠 Запуск и сборка из исходников
 
@@ -103,8 +103,8 @@ python vodka_rpc.py
   Intel PresentMon requires Administrator privileges to read frame timings. Enable FPS in *Settings → Overlay & System* and click **Run as Admin** (or check *Info & Logs → Diagnostics*).
 - **Where are config files and screenshots saved?**
   Config & stats: `%AppData%\VODKA GTA RPC\`. Screenshots: *Pictures\VODKA GTA RPC* (shortcuts are available at the bottom of *Settings*).
-- **Why might an antivirus or VirusTotal flag a heuristic warning?**
-  The installer is packaged from Python (PyInstaller + Inno Setup) without a paid code-signing certificate, which occasionally triggers generic heuristic/ML false positives (`HEUR:Trojan.Python...`). The entire source code is open in `vodka_rpc.py` — you can inspect it anytime or build the `.exe` yourself via `build_release.bat`.
+- **Why might VirusTotal show 1–2 flags (such as Arctic Wolf)?**
+  The installer is packaged from Python (PyInstaller + Inno Setup) without a paid code-signing certificate, so a couple of generic ML/cloud scanners (such as `Arctic Wolf`) may flag it as `Unsafe`, while all major antiviruses (Windows Defender, Kaspersky, Dr.Web, ESET, BitDefender, etc.) report it as completely clean. The entire source code is open in `vodka_rpc.py` — you can inspect it anytime or build the `.exe` yourself via `build_release.bat`.
 
 ### 🛠 Running & Building from Source
 
