@@ -4,7 +4,7 @@ setlocal
 cd /d "%~dp0"
 
 echo ==================================================
-set "APP_VER=3.1.4"
+set "APP_VER=3.1.5"
 echo   VODKA GTA RPC v%APP_VER% - Release Builder
 echo ==================================================
 echo.
@@ -65,7 +65,14 @@ if errorlevel 1 (
 echo SMTC ^(winrt^): OK
 
 set "EXTRA_FLAGS=--collect-submodules winrt --collect-binaries winrt --collect-data winrt --collect-all winrt --collect-all winrt.runtime --collect-all winrt.system --collect-all winrt.windows.foundation --collect-all winrt.windows.foundation.collections --collect-all winrt.windows.media.control --collect-all winrt.windows.storage.streams --hidden-import winrt._winrt --hidden-import winrt.windows.media.control --hidden-import winrt.windows.storage.streams"
-"%PY_EXE%" -c "import pycaw, comtypes" >nul 2>&1 && set "EXTRA_FLAGS=%EXTRA_FLAGS% --hidden-import pycaw --hidden-import pycaw.pycaw --hidden-import comtypes"
+"%PY_EXE%" -c "import pycaw, comtypes" >nul 2>&1
+if errorlevel 1 (
+    echo [WARN] Audio ^(pycaw^) is NOT installed in %PY_EXE% - per-app overlay volume will be disabled.
+    echo        To enable: "%PY_EXE%" -m pip install pycaw comtypes
+) else (
+    echo Audio ^(pycaw^): OK
+    set "EXTRA_FLAGS=%EXTRA_FLAGS% --collect-all pycaw --collect-all comtypes --hidden-import pycaw --hidden-import pycaw.pycaw --hidden-import comtypes"
+)
 
 if exist "icon.png" (
     echo Updating icon.ico from icon.png ^(auto-trimming transparent margins^)...

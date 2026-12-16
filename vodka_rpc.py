@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import zlib
 import time
 import tkinter as tk
 from tkinter import filedialog
@@ -48,13 +49,21 @@ except Exception as _e:
 # ==============================================================================
 # НАСТРОЙКИ РЕЛИЗА
 # ==============================================================================
-APP_VERSION = "3.1.4"
-APP_BUILD_DATE = "15.12.2026"
+APP_VERSION = "3.1.5"
+APP_BUILD_DATE = "16.12.2026"
 EMBEDDED_CLIENT_ID = "1581312095171903622"
 EMBEDDED_MUSIC_CLIENT_ID = "1581415534044389438"
 GITHUB_PROFILE_URL = "https://github.com/feeltilted"
 GITHUB_REPO = "feeltilted/vodka-gta-rpc"
 APP_CHANGELOG = (
+    ("v3.1.5", "16.12.2026", (
+        "Обновлённое окно автообновления с размером файла, уведомлением о проверке SHA-256 и встроенным прогрессом загрузки",
+        "Автоматическая адаптация интерфейса под масштаб экрана Windows (125%–200%) и фикс смещения оверлея на высоком DPI",
+        "Колёсико в оверлее: на обложке трека — громкость музыки, в остальных местах — игра (или громкость Windows, если игра не запущена)",
+        "Авто-пометка возможной причины вылета в журнале и истории сессий при закрытии игры на пике RAM / VRAM / GPU",
+        "Плавное расширение оверлея под название трека без дёрганья на цифрах, фикс появления часов и плавный переход в оверлей и обратно",
+        "Единая плавная анимация всех всплывающих окон, подтверждение при смене темы, убран лишний хоткей невидимки и оптимизирован код",
+    )),
     ("v3.1.4", "15.12.2026", (
         "Раздельная громкость в оверлее: колёсико над показателями регулирует игру, над блоком трека — плеер или браузер",
         "Индикатор заряда батареи в оверлее при работе ноутбука от аккумулятора",
@@ -149,6 +158,14 @@ APP_CHANGELOG = (
 )
 
 APP_CHANGELOG_EN = (
+    ("v3.1.5", "16.12.2026", (
+        "Redesigned auto-update dialog showing installer size, SHA-256 verification notice, and built-in download progress",
+        "Automatic Windows DPI scaling adaptation (125%–200%) and fixed overlay drift at high DPI",
+        "Overlay scroll: over cover art adjusts music volume; elsewhere adjusts game volume (or Windows master volume when no game is running)",
+        "Automatic crash-hint note in event log and session history if the game closes under peak RAM / VRAM / GPU load",
+        "Overlay smoothly expands for long track titles without digit jitter, fixed clock pop-in, and smooth overlay enter/exit transitions",
+        "Unified smooth animations for all dialogs, theme-switch confirmation, removed stealth hotkey, and code optimizations",
+    )),
     ("v3.1.4", "15.12.2026", (
         "Separate overlay volume control: scroll over stats for game volume, over the track block for music player / browser volume",
         "Automatic battery level indicator in the overlay when running a laptop on battery",
@@ -251,13 +268,14 @@ TRANSP_KEY = "#010101"
 RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_REG_NAME = "VodkaGTA6RPC"
 MUTEX_NAME = "Local\\VodkaGTA6RPC_SingleInstance_v2"
-APP_USER_MODEL_ID = "VodkaTools.GTA6DiscordRPC.314"
+APP_USER_MODEL_ID = "VodkaTools.GTA6DiscordRPC.315"
 APP_DISPLAY_NAME = "VODKA GTA RPC"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 FIXED_LARGE_TEXT = "Grand Theft Auto VI"
 BROWSER_MAX_TRACK_SEC = 15 * 60
 BROWSER_BLOCK_KEYWORDS = ("twitch", "kick.com", " - kick", "прямой эфир", "трансляция")
+SMTC_BLOCK_APPS = ("telegram", "ayugram", "unigram", "kotatogram", "64gram")
 GPU_OVERHEAT_TEMP = 85
 CPU_OVERHEAT_TEMP = 90
 RAM_HIGH_PCT = 90.0
@@ -322,7 +340,7 @@ def _icon_title(p: dict) -> str:
 AFK_MINUTES = ["5", "10", "15", "30"]
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_NOREPEAT = 0x0001, 0x0002, 0x0004, 0x4000
-HK_IDS = {"stealth": 1, "overlay": 2, "screenshot": 3}
+HK_IDS = {"overlay": 2, "screenshot": 3}
 VK_SHIFT, VK_CONTROL, VK_MENU = 0x10, 0x11, 0x12
 MODIFIER_VKS = {0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C, 0x14}
 VK_NAMES = {
@@ -373,9 +391,6 @@ DEFAULT_CONFIG = {
     "afk_enabled": False,
     "afk_minutes": 15,
     "afk_mode": "hide",
-    "stealth_hotkey_label": "Ctrl + Shift + H",
-    "stealth_hotkey_mods": MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
-    "stealth_hotkey_vk": 0x48,
     "overlay_hotkey_label": "Ctrl + Shift + O",
     "overlay_hotkey_mods": MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
     "overlay_hotkey_vk": 0x4F,
@@ -504,12 +519,16 @@ STATS_PATH = os.path.join(get_data_dir(), "stats.json")
 
 def load_json_merged(path: str, defaults: dict) -> dict:
     data = {}
-    if os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
-            data = {}
+    for cand in (path, f"{path}.bak"):
+        if os.path.exists(cand):
+            try:
+                with open(cand, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    data = loaded
+                    break
+            except Exception:
+                data = {}
     merged = {k: (list(v) if isinstance(v, list) else v) for k, v in defaults.items()}
     merged.update(data)
     return merged
@@ -520,6 +539,11 @@ def save_json(path: str, data: dict) -> None:
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+        if path == STATS_PATH and os.path.exists(path):
+            try:
+                shutil.copy2(path, f"{path}.bak")
+            except Exception:
+                pass
         os.replace(tmp, path)
     except Exception:
         try:
@@ -715,7 +739,7 @@ def build_tray_icon_set(idle_rgba) -> dict[str, Image.Image]:
     return out
 
 
-def check_github_update() -> tuple[str, str, str, str, str] | None:
+def check_github_update() -> tuple[str, str, str, str, str, int] | None:
     repo = GITHUB_REPO.strip().strip("/")
     if not repo or "/" not in repo:
         return None
@@ -724,11 +748,12 @@ def check_github_update() -> tuple[str, str, str, str, str] | None:
         data = json.loads(_http_get(f"https://api.github.com/repos/{repo}/releases/latest"))
         tag, url = str(data.get("tag_name", "")).strip(), str(data.get("html_url", "")).strip()
         body = str(data.get("body", "") or "").strip()
-        dl_url, sha256 = "", ""
+        dl_url, sha256, size_bytes = "", "", 0
         for asset in data.get("assets", []):
             name = str(asset.get("name", "")).lower()
             if name.endswith(".exe") and "setup" in name:
                 dl_url = str(asset.get("browser_download_url", "")).strip()
+                size_bytes = int(asset.get("size") or 0)
                 dig = str(asset.get("digest", "") or "").strip().lower()
                 if dig.startswith("sha256:") and len(dig) == 71:
                     sha256 = dig[7:]
@@ -738,7 +763,7 @@ def check_github_update() -> tuple[str, str, str, str, str] | None:
             if m:
                 sha256 = m.group(1).lower()
         if tag and url and ver(tag) > ver(APP_VERSION):
-            return tag, url, dl_url, body, sha256
+            return tag, url, dl_url, body, sha256, size_bytes
     except Exception:
         try:
             req = urllib.request.Request(f"https://github.com/{repo}/releases/latest", headers={"User-Agent": f"VodkaGTA6RPC/{APP_VERSION}"})
@@ -746,7 +771,7 @@ def check_github_update() -> tuple[str, str, str, str, str] | None:
                 final_url = resp.geturl()
             tag = final_url.rstrip("/").split("/")[-1]
             if tag and ver(tag) > ver(APP_VERSION):
-                return tag, final_url, "", "", ""
+                return tag, final_url, "", "", "", 0
         except Exception:
             pass
     return None
@@ -834,6 +859,52 @@ def get_all_monitors() -> list[tuple[int, int, int, int]]:
     except Exception:
         pass
     return mons
+
+
+_FS_IGNORE_CLASSES = frozenset({
+    "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+    "NotifyIconOverflowWindow", "Windows.UI.Core.CoreWindow",
+})
+
+
+def is_fullscreen_app_active(exclude_hwnd: int = 0) -> bool:
+    """Возвращает True только при реальном полноэкранном приложении/видео (через SHQueryUserNotificationState + проверку окна)."""
+    try:
+        # Официальный API Windows: 2=QUNS_BUSY (YouTube/Twitch/F11/плеер), 3=QUNS_RUNNING_D3D_FULL_SCREEN, 4=QUNS_PRESENTATION_MODE
+        # На рабочем столе, в обычных и развёрнутых окнах Windows всегда возвращает 5 (QUNS_ACCEPTS_NOTIFICATIONS).
+        quns = ctypes.c_int(0)
+        if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(quns)) != 0:
+            return False
+        if quns.value not in (2, 3, 4):
+            return False
+        fg = user32.GetForegroundWindow()
+        if not fg or fg == exclude_hwnd:
+            return False
+        if not user32.IsWindowVisible(fg) or user32.IsIconic(fg):
+            return False
+        if user32.GetWindowLongW(fg, -20) & 0x00000080:  # WS_EX_TOOLWINDOW
+            return False
+        cls_buf = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(fg, cls_buf, 64)
+        if cls_buf.value in _FS_IGNORE_CLASSES:
+            return False
+        r = wintypes.RECT()
+        if not user32.GetWindowRect(fg, ctypes.byref(r)):
+            return False
+        cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        for ml, mt, mr, mb in get_all_monitors():
+            if ml <= cx < mr and mt <= cy < mb:
+                return (
+                    (mr - ml) >= 400
+                    and (mb - mt) >= 300
+                    and r.left <= ml + 2
+                    and r.top <= mt + 2
+                    and r.right >= mr - 2
+                    and r.bottom >= mb - 2
+                )
+    except Exception:
+        pass
+    return False
 
 
 def is_rect_on_any_monitor(x: int, y: int, w: int, h: int) -> bool:
@@ -1240,6 +1311,40 @@ def set_dwm_cloak(hwnd: int, cloak: bool):
         dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ctypes.byref(val), ctypes.sizeof(val))
     except Exception:
         pass
+
+def set_dwm_transitions_disabled(hwnd: int, disabled: bool = True):
+    """Отключает системную DWM-анимацию переходов Windows 11, чтобы она не конфликтовала с нашим fade-in."""
+    if not hwnd:
+        return
+    try:
+        val = ctypes.c_int(1 if disabled else 0)
+        dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 3, ctypes.byref(val), ctypes.sizeof(val))
+    except Exception:
+        pass
+
+
+def reveal_toplevel_cloaked(win):
+    """Скрытно дорендеривает всплывающее окно под DWM cloak при alpha=0, затем снимает cloak перед плавным fade-in."""
+    hwnd = 0
+    try:
+        win.attributes("-alpha", 0.0)
+        win.update_idletasks()
+        hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+        set_dwm_transitions_disabled(hwnd, True)
+        set_dwm_cloak(hwnd, True)
+    except Exception:
+        hwnd = 0
+    win.deiconify()
+    try:
+        win.update()
+    except Exception:
+        pass
+    if hwnd:
+        try:
+            set_dwm_cloak(hwnd, False)
+        except Exception:
+            pass
+
 
 
 LWA_ALPHA = 0x00000002
@@ -1865,7 +1970,27 @@ class SystemMediaMonitor:
         if not self.available:
             return empty
         try:
-            session = (await self._get_mgr()).get_current_session()
+            mgr = await self._get_mgr()
+            session = mgr.get_current_session()
+            if session is not None and any(b in str(session.source_app_user_model_id or "").lower() for b in SMTC_BLOCK_APPS):
+                session = None
+                try:
+                    fallback = None
+                    for s in mgr.get_sessions():
+                        aid = str(s.source_app_user_model_id or "").lower()
+                        if any(b in aid for b in SMTC_BLOCK_APPS):
+                            continue
+                        pi = s.get_playback_info()
+                        st = int(pi.playback_status) if pi else 0
+                        if st == 4:
+                            session = s
+                            break
+                        if st == 5 and fallback is None:
+                            fallback = s
+                    if session is None:
+                        session = fallback
+                except Exception:
+                    session = None
             if session is None:
                 self._last_sig = self._cached_thumb = None
                 return empty
@@ -1883,6 +2008,9 @@ class SystemMediaMonitor:
                 return empty
 
             app_id = str(session.source_app_user_model_id or "")
+            if any(b in app_id.lower() for b in SMTC_BLOCK_APPS):
+                self._last_sig = self._cached_thumb = None
+                return empty
             kind, source_lbl, color = _classify_media_source(app_id)
 
             pos_sec, dur_sec = 0.0, 0.0
@@ -1933,8 +2061,13 @@ class SystemMediaMonitor:
             await stream.read_async(buf, sz, InputStreamOptions.READ_AHEAD)
             raw = bytearray(sz)
             DataReader.from_buffer(buf).read_bytes(raw)
+            hkey = (sz, zlib.crc32(raw))
+            if hkey == getattr(self, "_cached_thumb_hash", None) and self._cached_thumb is not None:
+                return self._cached_thumb
             with Image.open(io.BytesIO(raw)) as im:
-                return _shrink_pil(im, 64)
+                out = _shrink_pil(im, 64)
+            self._cached_thumb_hash = hkey
+            return out
         except Exception:
             return None
 
@@ -2200,6 +2333,40 @@ class GameAudioController:
                 except Exception:
                     pass
             return int(round(nv * 100))
+        except Exception:
+            return None
+
+
+    def adjust_system_volume(self, delta: float) -> int | None:
+        """Регулирует общую системную громкость Windows (IAudioEndpointVolume + Win32 fallback)."""
+        if self._ensure_loaded():
+            try:
+                self._comtypes.CoInitialize()
+            except Exception:
+                pass
+            try:
+                from pycaw.pycaw import IAudioEndpointVolume
+                devices = self._audio_utils.GetSpeakers()
+                vol = getattr(devices, "EndpointVolume", None)
+                if vol is None:
+                    iface = devices.Activate(IAudioEndpointVolume._iid_, self._comtypes.CLSCTX_ALL, None)
+                    vol = ctypes.cast(iface, ctypes.POINTER(IAudioEndpointVolume))
+                cur = float(vol.GetMasterVolumeLevelScalar())
+                nv = round(max(0.0, min(1.0, cur + float(delta))), 2)
+                vol.SetMasterVolumeLevelScalar(nv, None)
+                if nv > 0:
+                    vol.SetMute(0, None)
+                return int(round(nv * 100))
+            except Exception:
+                pass
+        # Fallback через системные клавиши громкости Windows, если pycaw недоступен
+        try:
+            vk = 0xAF if delta > 0 else 0xAE  # VK_VOLUME_UP / VK_VOLUME_DOWN
+            steps = max(1, int(round(abs(delta) * 100 / 2)))
+            for _ in range(min(steps, 3)):
+                ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+                ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+            return -1
         except Exception:
             return None
 
@@ -2796,6 +2963,16 @@ class DashboardPanel(ctk.CTkFrame):
         return default
 
     def update_hw(self, m: dict, peaks: dict, vol: tuple[float, bool] | None):
+        hw_sig = (
+            int(round(m["cpu_pct"])), m.get("cpu_temp"),
+            round(m["ram_used_gb"], 1), int(round(m["ram_pct"])),
+            m["gpu_available"], int(round(m["gpu_pct"])), int(m["gpu_vram_used_mb"] // 64), m["gpu_temp"],
+            m["game_pid"], m["game_name"], int(round(m["game_ram_mb"])), round(m["game_cpu_pct"], 1), m["game_boosted"],
+            peaks.get("temp"), round(peaks.get("vram_gb", 0.0), 1), int(round(peaks.get("gpu", 0.0))),
+            (int(round(vol[0] * 100)), bool(vol[1])) if vol is not None else None,
+        )
+        if not self._chg("hw_all", hw_sig):
+            return
         t = self.app.t
         ct = m.get("cpu_temp")
         c_col = self._dyn_col(m["cpu_pct"], t["accent_alt"], ct)
@@ -2957,9 +3134,7 @@ class TrayPopupMenu(ctk.CTkToplevel):
         self.launch_b.configure(state="normal" if exe_ok else "disabled")
         self.restart_b.configure(state="normal" if (exe_ok and running) else "disabled")
         self.kill_b.configure(state="normal" if running else "disabled")
-        hk = self.app.config_data.get("stealth_hotkey_label", "Выключено")
-        hint = f" ({hk})" if hk and hk != "Выключено" else ""
-        self.pause_b.configure(text=(L(f"Вернуть активность{hint}", f"Show Activity{hint}") if self.app.paused_mode else L(f"Скрыть активность{hint}", f"Hide Activity{hint}")))
+        self.pause_b.configure(text=(L("Вернуть активность", "Show Activity") if self.app.paused_mode else L("Скрыть активность", "Hide Activity")))
 
     def _check_hide(self):
         try:
@@ -3001,11 +3176,16 @@ class FirstRunDialog(ctk.CTkToplevel):
         self.bind("<Escape>", lambda _e: self._skip())
 
         self.update_idletasks()
-        self._dw, self._dh = 504, max(472, self.winfo_reqheight() + 12)
+        try:
+            sc = max(0.5, float(self._get_window_scaling()))
+        except Exception:
+            sc = 1.0
+        req_h = int(round(self.winfo_reqheight() / sc))
+        self._dw, self._dh = 504, max(448, min(680, req_h + 18))
         self._center_on_master()
         self._follow_bind = master.bind("<Configure>", self._center_on_master, add="+")
         self._apply_window_chrome()
-        self.deiconify()
+        reveal_toplevel_cloaked(self)
         self.lift()
         try:
             self.grab_set()
@@ -3017,12 +3197,15 @@ class FirstRunDialog(ctk.CTkToplevel):
 
     def _center_on_master(self, _=None):
         try:
+            sc = max(0.5, float(self._get_window_scaling()))
+            dw_px, dh_px = int(round(self._dw * sc)), int(round(self._dh * sc))
             mx, my = self.app.winfo_x(), self.app.winfo_y()
             mw, mh = self.app.winfo_width(), self.app.winfo_height()
             if mw < 100 or mh < 100:
-                mw, mh = MAIN_W, MAIN_H
-            cx = max(0, mx + (mw - self._dw) // 2)
-            cy = max(0, my + (mh - self._dh) // 2)
+                mw, mh = int(round(MAIN_W * sc)), int(round(MAIN_H * sc))
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            cx = max(8, min(mx + (mw - dw_px) // 2, sw - dw_px - 8))
+            cy = max(8, min(my + (mh - dh_px) // 2, sh - dh_px - 8))
             self.geometry(f"{self._dw}x{self._dh}+{cx}+{cy}")
         except Exception:
             pass
@@ -3239,6 +3422,14 @@ class FirstRunDialog(ctk.CTkToplevel):
 
     def _on_fps_sw(self):
         self._sync_fps_extra()
+        try:
+            self.update_idletasks()
+            sc = max(0.5, float(self._get_window_scaling()))
+            req_h = int(round(self.winfo_reqheight() / sc))
+            self._dh = max(448, min(680, req_h + 18))
+            self._center_on_master()
+        except Exception:
+            pass
 
     def _sync_fps_extra(self, initial: bool = False):
         t = THEMES[self._selected_theme]
@@ -3394,12 +3585,16 @@ class VodkaRPCApp(ctk.CTk):
         self._ov_vol_until = 0.0
         self._ov_vol_pct: int | None = None
         self._ov_vol_kind: str = "game"
-        self._ov_vol_save_job = self._ov_marq_job = self._cfg_save_job = None
-        self._ov_marq_txt = ""
-        self._ov_marq_x = 0.0
-        self._ov_marq_dir = -1
-        self._ov_marq_pause = 0
-        self._ov_marq_tw = 0
+        self._ov_vol_save_job = self._cfg_save_job = None
+        self._ov_fs_hidden = False
+        self._ov_fs_anim = None
+        self._ov_fs_base_pos: tuple[int, int] | None = None
+        self._bat_ts = 0.0
+        self._bat_cache = None
+        self._ov_track_txt = ""
+        self._ov_track_px = 0
+        self._ov_size_sig = None
+        self._ov_cached_hw_px = 0
         self._ov_art_img = self._ov_art_id = None
         self._recording_hk: str | None = None
         self._catching_game = self._loading_fields = False
@@ -3456,7 +3651,6 @@ class VodkaRPCApp(ctk.CTk):
         self._render_history_ui()
 
         hks = {
-            1: (int(self.config_data.get("stealth_hotkey_mods", 0)), int(self.config_data.get("stealth_hotkey_vk", 0))),
             2: (int(self.config_data.get("overlay_hotkey_mods", 0)), int(self.config_data.get("overlay_hotkey_vk", 0))),
             3: (int(self.config_data.get("screenshot_hotkey_mods", 0)), int(self.config_data.get("screenshot_hotkey_vk", 0))),
         }
@@ -3503,11 +3697,16 @@ class VodkaRPCApp(ctk.CTk):
     def _restore_main_geometry(self):
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         wx, wy = self.config_data.get("win_x"), self.config_data.get("win_y")
-        if isinstance(wx, int) and isinstance(wy, int) and is_rect_on_any_monitor(wx, wy, MAIN_W, MAIN_H):
+        try:
+            _sc = max(0.5, float(self._get_window_scaling()))
+        except Exception:
+            _sc = 1.0
+        _mw_px, _mh_px = int(round(MAIN_W * _sc)), int(round(MAIN_H * _sc))
+        if isinstance(wx, int) and isinstance(wy, int) and is_rect_on_any_monitor(wx, wy, _mw_px, _mh_px):
             self.geometry(f"{MAIN_W}x{MAIN_H}+{wx}+{wy}")
         else:
-            cx = max(0, (sw - MAIN_W) // 2)
-            cy = max(0, (sh - MAIN_H) // 2 - 20)
+            cx = max(0, (sw - _mw_px) // 2)
+            cy = max(0, (sh - _mh_px) // 2 - 16)
             self.geometry(f"{MAIN_W}x{MAIN_H}+{cx}+{cy}")
 
     def _schedule_save_config(self, delay_ms: int = 350):
@@ -3964,13 +4163,7 @@ class VodkaRPCApp(ctk.CTk):
         pr_hdr = ctk.CTkFrame(parent, fg_color="transparent")
         pr_hdr.pack(fill="x", padx=8, pady=(2, 2))
         ctk.CTkLabel(pr_hdr, text=L("Отслеживаемые процессы игры (.exe через запятую)", 'Tracked game processes (.exe comma-separated)'), font=ui_font(12, True)).pack(side="left")
-        pr_def_btn = ctk.CTkButton(
-            pr_hdr, text=L("По умолчанию", "Default"), width=98, height=22, font=ui_font(10, True),
-            fg_color=t["bg_input"], hover_color=t["bg_hover"], border_width=1, border_color=t["border"],
-            text_color=t["text_muted"], command=self._reset_default_procs,
-        )
-        pr_def_btn.pack(side="right")
-        self._tooltips.append(HoverTooltip(pr_def_btn, lambda: L("Вернуть стандартный список: VODKA.exe, GTA6.exe, LarpCity.exe", "Restore default list: VODKA.exe, GTA6.exe, LarpCity.exe")))
+
         self.procs_entry = self._make_entry(parent, "VODKA.exe, GTA6.exe, LarpCity.exe")
         self.procs_entry.pack(fill="x", padx=8, pady=(0, 10))
         self.procs_entry.bind("<KeyRelease>", self._on_text_edit)
@@ -4156,28 +4349,27 @@ class VodkaRPCApp(ctk.CTk):
         tc = ctk.CTkFrame(tab_gen, fg_color=t["bg_input"], corner_radius=12)
         tc.pack(side="top", fill="both", expand=True, padx=6, pady=(2, 8))
         tc_in = ctk.CTkFrame(tc, fg_color="transparent")
-        tc_in.pack(fill="both", expand=True, padx=12, pady=8)
+        tc_in.pack(fill="both", expand=True, padx=14, pady=12)
 
         lr = ctk.CTkFrame(tc_in, fg_color="transparent")
-        lr.pack(fill="x", expand=True)
-        ctk.CTkLabel(lr, text=L("Язык / Language", "Language / Язык"), font=ui_font(12, True), height=22).pack(side="left")
+        lr.pack(fill="x", expand=True, pady=2)
+        ctk.CTkLabel(lr, text=L("Язык / Language", "Language / Язык"), font=ui_font(12, True), height=24).pack(side="left")
         self.lang_btns = self._make_pill_selector(lr, {"ru": "Русский", "en": "English"},
                                                   self.config_data.get("lang", "ru"), self._on_lang_chg, btn_w=78)
 
         tr = ctk.CTkFrame(tc_in, fg_color="transparent")
-        tr.pack(fill="x", expand=True)
-        ctk.CTkLabel(tr, text=L("Тема", "Theme"), font=ui_font(12, True), height=22).pack(side="left")
+        tr.pack(fill="x", expand=True, pady=2)
+        ctk.CTkLabel(tr, text=L("Тема", "Theme"), font=ui_font(12, True), height=24).pack(side="left")
         self.theme_btns = self._make_pill_selector(tr, {k: v["label"] for k, v in THEMES.items()},
                                                    self.config_data.get("theme", "vice_pink"), self._on_theme_chg, btn_w=88)
 
         self.hk_btns: dict[str, ctk.CTkButton] = {}
         for hk_key, hk_title, hk_desc in (
-            ("stealth", L("Хоткей «Невидимки»", "Stealth Hotkey"), L("Скрывает игровой статус в Discord одним нажатием", "Hides your Discord game status in one press")),
             ("overlay", L("Хоткей оверлея", "Overlay Hotkey"), L("Показывает или прячет полоску оверлея поверх игры", "Toggles the compact overlay strip over your game")),
             ("screenshot", L("Скриншот игры", "Game Screenshot"), L("Чистый кадр без оверлея в Изображения и буфер (Ctrl+V)", "Clean capture without overlay to Pictures & clipboard")),
         ):
             hkr = ctk.CTkFrame(tc_in, fg_color="transparent")
-            hkr.pack(fill="x", expand=True)
+            hkr.pack(fill="x", expand=True, pady=2)
             hkl = ctk.CTkFrame(hkr, fg_color="transparent")
             hkl.pack(side="left", fill="x", expand=True, padx=(0, 8))
             ctk.CTkLabel(hkl, text=hk_title, font=ui_font(12, True), height=20, anchor="w").pack(anchor="w")
@@ -4192,7 +4384,6 @@ class VodkaRPCApp(ctk.CTk):
             ctk.CTkButton(hkc, text="✕", width=30, height=30, corner_radius=8, fg_color=t["bg_main"], hover_color=t["red"],
                           border_width=1, border_color=t["border"], text_color=t["text_muted"],
                           command=lambda k=hk_key: self._clear_hk(k)).pack(side="left")
-        self.hk_stealth_btn = self.hk_btns["stealth"]
         self.hk_overlay_btn = self.hk_btns["overlay"]
         self.hk_screenshot_btn = self.hk_btns["screenshot"]
 
@@ -4265,7 +4456,7 @@ class VodkaRPCApp(ctk.CTk):
         self.ov_metric_btns: dict[str, ctk.CTkButton] = {}
         for mk, mlbl, mw in (
             ("ov_show_cpu", "CPU", 38), ("ov_show_ram", "RAM", 38), ("ov_show_gpu", "GPU", 38),
-            ("ov_show_fps", "FPS", 36), ("ov_show_fps_1low", "1%", 32), ("ov_show_clock", L("Часы", "Clock"), 44),
+            ("ov_show_fps", "FPS", 36), ("ov_show_fps_1low", "1%", 32), ("ov_show_clock", L("Часы (в игре)", "Clock (game)"), 76),
         ):
             on = bool(self.config_data.get(mk, DEFAULT_CONFIG.get(mk, True)))
             mb = ctk.CTkButton(
@@ -4279,7 +4470,7 @@ class VodkaRPCApp(ctk.CTk):
             self.ov_metric_btns[mk] = mb
         ctk.CTkLabel(
             box,
-            text=L("Нажимай на плашки, чтобы включать или убирать нужные показатели в полоске оверлея.", 'Click pills to toggle which metrics appear in the overlay strip.'),
+            text=L("Нажимай на плашки, чтобы настроить показатели. Часы показываются только в игре; Ctrl + колёсико меняет прозрачность.", 'Click pills to toggle metrics. Clock shows in-game only; Ctrl + scroll adjusts opacity.'),
             font=ui_font(10), height=16, text_color=t["text_muted"], wraplength=435, justify="left",
         ).pack(anchor="w", padx=12, pady=(0, 6))
 
@@ -4316,11 +4507,6 @@ class VodkaRPCApp(ctk.CTk):
         ):
             ctk.CTkSwitch(box, text=txt, variable=var, command=cmd, progress_color=col, font=ui_font(12)).pack(anchor="w", padx=12, pady=4)
 
-        ctk.CTkLabel(
-            box,
-            text=L("Оверлей: колёсико – громкость игры / музыки; двойной клик – вернуть окно; ПКМ – угол и монитор.", 'Overlay: scroll – game / music volume; double-click – main window; right-click – corner & monitor.'),
-            font=ui_font(10), height=16, text_color=t["text_muted"], wraplength=435, justify="left",
-        ).pack(side="bottom", anchor="w", padx=12, pady=(4, 9))
 
         self._select_settings_subtab(getattr(self, "_settings_sub_idx", 0), animate=False)
 
@@ -4409,11 +4595,11 @@ class VodkaRPCApp(ctk.CTk):
         mf.pack(fill="both", expand=True, padx=0, pady=0)
         self.overlay_strip = mf
 
-        # Кнопка возврата в главное окно справа
+        # Компактная кнопка возврата в главное окно справа
         m_btns = ctk.CTkFrame(mf, fg_color="transparent")
-        m_btns.pack(side="right", padx=(2, 8))
-        b_full = ctk.CTkButton(m_btns, text="⤢", width=26, height=26, corner_radius=7, fg_color=t["bg_input"], hover_color=t["bg_hover"],
-                               text_color=t["text_main"], command=self._exit_overlay)
+        m_btns.pack(side="right", padx=(2, 6))
+        b_full = ctk.CTkButton(m_btns, text="⤢", width=20, height=20, corner_radius=6, font=ui_font(11), fg_color=t["bg_input"], hover_color=t["bg_hover"],
+                               text_color=t["text_muted"], command=self._exit_overlay)
         b_full.pack(side="right")
         self._tooltips.append(HoverTooltip(b_full, lambda: L("Вернуться в главное окно (или двойной клик по полоске)", 'Return to main window (or double-click strip)')))
         self._ov_rbtns = m_btns
@@ -4437,7 +4623,6 @@ class VodkaRPCApp(ctk.CTk):
             lb.bind("<Button-1>", lambda _e, c=cmd: self._send_media_cmd(c))
             lb.bind("<Enter>", lambda _e, w=lb: w.configure(bg=t["bg_hover"]))
             lb.bind("<Leave>", lambda _e, w=lb: w.configure(bg=t["bg_card"]))
-            lb.bind("<MouseWheel>", self._on_ov_music_wheel, add="+")
             return lb
 
         _ov_mbtn("prev", "prev", 0)
@@ -4449,10 +4634,8 @@ class VodkaRPCApp(ctk.CTk):
         self.ov_art_box.pack_propagate(False)
         self.ov_art_lbl = ctk.CTkLabel(self.ov_art_box, text="♪", font=ui_font(14, True), text_color=t["accent_alt"], cursor="hand2")
         self.ov_art_lbl.pack(expand=True, fill="both")
-        self.ov_mctrls.bind("<MouseWheel>", self._on_ov_music_wheel, add="+")
         for w in (self.ov_art_box, self.ov_art_lbl):
             w.bind("<Button-1>", lambda _e: self._open_media_player())
-            w.bind("<MouseWheel>", self._on_ov_music_wheel, add="+")
         self._tooltips.append(HoverTooltip(self.ov_art_box, lambda: L("Нажми, чтобы открыть плеер", 'Click to focus media player')))
 
         # Инфо-блок: CPU • RAM • GPU + часы посередине сверху, название трека снизу
@@ -4466,28 +4649,32 @@ class VodkaRPCApp(ctk.CTk):
         self.ov_dot.pack(side="left", padx=(0, 3))
         self.ov_hw = ctk.CTkLabel(m_top, text="CPU 0%  •  RAM 0%  •  GPU –", font=ui_font(11, True), text_color=t["text_main"], anchor="w")
         self.ov_hw.pack(side="left")
-        self.ov_clock = ctk.CTkLabel(m_top, text=datetime.datetime.now().strftime("%H:%M"), font=ui_font(10, True), text_color=t["text_muted"])
-        self.ov_clock.pack(side="left", padx=(8, 2))
-        self.ov_bat = ctk.CTkLabel(m_top, text="", font=ui_font(10, True), text_color=t["text_muted"])
-        self._ov_hw_font = tkfont.Font(family=UI_FONT, size=-11, weight="bold")
-        self._ov_track_font = tkfont.Font(family=UI_FONT, size=9)
-        self._ov_marq_txt = ""
-        self._ov_marq_x = 0.0
-        self._ov_marq_dir = -1
-        self._ov_marq_tw = 0
+        self._ov_meta = ctk.CTkFrame(m_top, fg_color="transparent")
+        self._ov_meta.pack(side="left", expand=True, padx=(8, 4))
+        self.ov_clock = ctk.CTkLabel(self._ov_meta, text=datetime.datetime.now().strftime("%H:%M"), font=ui_font(10, True), text_color=t["text_muted"])
+        self.ov_clock.pack(side="left")
+        self.ov_bat = ctk.CTkLabel(self._ov_meta, text="", font=ui_font(10, True), text_color=t["text_muted"])
+        try:
+            _ov_sc = max(0.5, float(self._get_window_scaling()))
+        except Exception:
+            _ov_sc = 1.0
+        self._ov_track_font = tkfont.Font(family=UI_FONT, size=-max(9, int(round(12 * _ov_sc))))
+        self._ov_track_txt = ""
+        self._ov_track_px = 0
+        self._ov_size_sig = None
+        self._ov_cached_hw_px = 0
         self.ov_track_cv = tk.Canvas(m_left, width=1, height=17, bg=t["bg_card"], highlightthickness=0, bd=0)
         self._ov_track_tid = self.ov_track_cv.create_text(0, 9, text="", anchor="w", font=self._ov_track_font, fill=t["text_muted"])
         self.ov_track_cv.pack(fill="x")
-        self.ov_track_cv.bind("<Configure>", self._on_ov_track_resize, add="+")
 
-        for w in (mf, m_left, m_top, self.ov_dot, self.ov_hw, self.ov_clock, self.ov_bat, self.ov_track_cv):
+        for w in (mf, m_left, m_top, self._ov_meta, self.ov_dot, self.ov_hw, self.ov_clock, self.ov_bat, self.ov_track_cv):
             w.bind("<ButtonPress-1>", self._start_ov_drag, add="+")
             w.bind("<B1-Motion>", self._do_ov_drag, add="+")
             w.bind("<Button-3>", self._show_ov_corner_menu, add="+")
             w.bind("<Double-Button-1>", lambda _e: self._exit_overlay(), add="+")
-            w.bind("<MouseWheel>", self._on_ov_music_wheel if w is self.ov_track_cv else self._on_ov_wheel, add="+")
         mf.bind("<Enter>", self._on_ov_enter, add="+")
         mf.bind("<Leave>", self._on_ov_leave, add="+")
+        self._bind_ov_wheel_recursive(self.overlay_container)
 
     def _start_ov_drag(self, e):
         if self._overlay_mode:
@@ -4497,17 +4684,23 @@ class VodkaRPCApp(ctk.CTk):
         if not self._overlay_mode:
             return
         nx, ny = e.x_root - self._drag_off[0], e.y_root - self._drag_off[1]
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         w, h = self.winfo_width(), self.winfo_height()
-        margin, snap = 12, 22
-        if abs(nx - margin) <= snap:
-            nx = margin
-        elif abs((nx + w) - (sw - margin)) <= snap:
-            nx = sw - w - margin
-        if abs(ny - margin) <= snap:
-            ny = margin
-        elif abs((ny + h) - (sh - margin)) <= snap:
-            ny = sh - h - margin
+        try:
+            ml, mt, mr, mb = self._current_ov_monitor(get_all_monitors())
+        except Exception:
+            ml, mt, mr, mb = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
+        margin, snap, center_snap = 12, 22, 18
+        cx = ml + ((mr - ml) - w) // 2
+        if abs(nx - cx) <= center_snap:
+            nx = cx
+        elif abs(nx - (ml + margin)) <= snap:
+            nx = ml + margin
+        elif abs((nx + w) - (mr - margin)) <= snap:
+            nx = mr - w - margin
+        if abs(ny - (mt + margin)) <= snap:
+            ny = mt + margin
+        elif abs((ny + h) - (mb - margin)) <= snap:
+            ny = mb - h - margin
         self.geometry(f"+{nx}+{ny}")
 
     def _set_ov_transparent(self, enabled: bool):
@@ -4522,7 +4715,7 @@ class VodkaRPCApp(ctk.CTk):
             pass
 
     def _transition_window(self, target_geom: tuple[int, int, int, int], on_mid, target_alpha: float = 1.0, skip_fade_out: bool = False):
-        """Плавный переход без мигания: fade-out -> cloak + полный рендер -> uncloak + fade-in."""
+        """Плавный переход без рывков: мягкий fade-out -> cloak + полный рендер -> uncloak + cubic ease-out fade-in со слайдом."""
         if self._mode_anim:
             self.after_cancel(self._mode_anim)
             self._mode_anim = None
@@ -4531,23 +4724,38 @@ class VodkaRPCApp(ctk.CTk):
         except Exception:
             start_a = 1.0
         tw, th, tx, ty = target_geom
+        slide_dy = -8 if self._overlay_mode else 8
+        in_steps, out_steps = 12, 8
 
         def _fade_in(i: int):
-            e = 1.0 - (1.0 - i / 8) ** 3
+            t_k = min(1.0, i / float(in_steps))
+            e = 1.0 - (1.0 - t_k) ** 3
             try:
-                self.attributes("-alpha", max(0.05, min(target_alpha, target_alpha * e)))
+                cy = int(round(ty + slide_dy * (1.0 - e)))
+                self.geometry(f"+{tx}+{cy}")
+                self.attributes("-alpha", max(0.02, min(target_alpha, target_alpha * e)))
             except Exception:
                 self._mode_anim = None
                 return
-            if i < 8:
-                self._mode_anim = self.after(11, lambda: _fade_in(i + 1))
+            if i < in_steps:
+                self._mode_anim = self.after(13, lambda: _fade_in(i + 1))
             else:
                 self._mode_anim = None
+                try:
+                    self.geometry(f"{tw}x{th}+{tx}+{ty}")
+                    self.attributes("-alpha", target_alpha)
+                except Exception:
+                    pass
                 if not self._overlay_mode and target_alpha >= 0.99:
                     strip_layered_style(self._top_hwnd())
 
         def _reveal():
             try:
+                sc = max(0.5, float(self._get_window_scaling()))
+                exp_w, exp_h = int(round(tw * sc)), int(round(th * sc))
+                if abs(self.winfo_width() - exp_w) > 24 or abs(self.winfo_height() - exp_h) > 24:
+                    self.geometry(f"{tw}x{th}+{tx}+{ty + slide_dy}")
+                    self.update_idletasks()
                 set_dwm_cloak(self._top_hwnd(), False)
             except Exception:
                 pass
@@ -4558,22 +4766,24 @@ class VodkaRPCApp(ctk.CTk):
                 set_dwm_cloak(self._top_hwnd(), True)
                 self.attributes("-alpha", 0.0)
                 on_mid()
-                self.geometry(f"{tw}x{th}+{tx}+{ty}")
+                self.geometry(f"{tw}x{th}+{tx}+{ty + slide_dy}")
                 self.update_idletasks()
+                self.geometry(f"{tw}x{th}+{tx}+{ty + slide_dy}")
                 self.update()
                 set_dwm_cloak(self._top_hwnd(), True)
             except Exception:
                 pass
-            self._mode_anim = self.after(16, _reveal)
+            self._mode_anim = self.after(14, _reveal)
 
         def _fade_out(i: int):
-            a = start_a * (1.0 - i / 5)
+            t_k = min(1.0, i / float(out_steps))
+            a = start_a * ((1.0 - t_k) ** 2)
             try:
                 self.attributes("-alpha", max(0.0, a))
             except Exception:
                 _swap()
                 return
-            self._mode_anim = self.after(10, lambda: _fade_out(i + 1)) if i < 5 else self.after(10, _swap)
+            self._mode_anim = self.after(13, lambda: _fade_out(i + 1)) if i < out_steps else self.after(10, _swap)
 
         if skip_fade_out:
             _swap()
@@ -4611,14 +4821,112 @@ class VodkaRPCApp(ctk.CTk):
         finally:
             m.grab_release()
 
+    def _bind_ov_wheel_recursive(self, root_w):
+        """Рекурсивно вешает обработчик колёсика на все виджеты оверлея, включая внутренние Canvas/Label CTk."""
+        seen = set()
+
+        def _walk(w):
+            if w is None or id(w) in seen:
+                return
+            seen.add(id(w))
+            try:
+                w.bind("<MouseWheel>", self._on_ov_wheel_dispatch, add="+")
+            except Exception:
+                pass
+            for attr in ("_canvas", "_label", "_text_label", "_image_label"):
+                sub = getattr(w, attr, None)
+                if sub is not None:
+                    _walk(sub)
+            try:
+                for ch in w.winfo_children():
+                    _walk(ch)
+            except Exception:
+                pass
+
+        _walk(root_w)
+
+    def _is_cursor_on_ov_art(self, e) -> bool:
+        """Строгая проверка попадания курсора в прямоугольник обложки трека."""
+        box = getattr(self, "ov_art_box", None)
+        if box is None:
+            return False
+        try:
+            if not (box.winfo_exists() and box.winfo_ismapped()):
+                return False
+            bx, by = box.winfo_rootx(), box.winfo_rooty()
+            bw, bh = box.winfo_width(), box.winfo_height()
+            return bw > 0 and bh > 0 and (bx <= e.x_root <= bx + bw) and (by <= e.y_root <= by + bh)
+        except Exception:
+            return False
+
+    def _on_ov_wheel_dispatch(self, e):
+        if not self._overlay_mode:
+            return None
+        if bool(getattr(e, "state", 0) & 0x0004):
+            self._on_ov_opacity_wheel(e)
+            return "break"
+        if self._is_cursor_on_ov_art(e):
+            self._on_ov_music_wheel(e)
+        else:
+            self._on_ov_wheel(e)
+        return "break"
+
+    def _on_ov_opacity_wheel(self, e):
+        if not self._overlay_mode:
+            return
+        cur = int(self.config_data.get("overlay_opacity", 75))
+        step = 5 if e.delta > 0 else -5
+        new_op = max(35, min(100, int(round((cur + step) / 5.0) * 5)))
+        self.config_data["overlay_opacity"] = new_op
+        if hasattr(self, "ov_op_slider") and self.ov_op_slider.winfo_exists():
+            try:
+                self._loading_fields = True
+                self.ov_op_slider.set(new_op)
+                self.ov_op_lbl.configure(text=L(f"Прозрачность оверлея в покое: {new_op}%", f"Overlay idle opacity: {new_op}%"))
+            finally:
+                self._loading_fields = False
+        try:
+            self.attributes("-alpha", new_op / 100.0)
+        except Exception:
+            pass
+        self._ov_vol_kind = "opacity"
+        self._ov_vol_pct = new_op
+        self._ov_vol_until = time.time() + 1.4
+        self._schedule_save_config(450)
+        self._sync_overlay_strip(allow_resize=False)
+
+    def _warn_audio_missing_once(self):
+        if not getattr(self, "_ov_vol_warned", False):
+            self._ov_vol_warned = True
+            self._log(L(
+                "Регулировка громкости отдельных приложений недоступна: в сборке отсутствует pycaw/comtypes",
+                "Per-app volume control unavailable: pycaw/comtypes missing from build",
+            ))
+
     def _on_ov_wheel(self, e):
-        if not (self._overlay_mode and self._tracked_pid and self._audio_ctrl.available):
+        if not self._overlay_mode:
+            return
+        step = 0.05 if e.delta > 0 else -0.05
+        if not self._tracked_pid:
+            def _sys_work():
+                pct = self._audio_ctrl.adjust_system_volume(step)
+                if pct is not None:
+                    def _show():
+                        self._ov_vol_kind = "system"
+                        self._ov_vol_pct = pct if pct >= 0 else None
+                        self._ov_vol_until = time.time() + 1.4
+                        self._sync_overlay_strip(allow_resize=False)
+                    self.after(0, _show)
+
+            threading.Thread(target=_sys_work, daemon=True).start()
+            return
+        if not self._audio_ctrl._ensure_loaded():
+            self._warn_audio_missing_once()
             return
         cur = self.game_vol_state[0] if self.game_vol_state else (
             float(self.config_data["saved_game_volume"]) if isinstance(self.config_data.get("saved_game_volume"), (int, float)) else 1.0
         )
         muted = self.game_vol_state[1] if self.game_vol_state else False
-        step = 0.05 if e.delta > 0 else -0.05
         nv = round(max(0.0, min(1.0, cur + step)), 2)
         self.game_vol_state = (nv, False if nv > 0 else muted)
         self.config_data["saved_game_volume"] = nv
@@ -4635,11 +4943,14 @@ class VodkaRPCApp(ctk.CTk):
         self._sync_overlay_strip(allow_resize=False)
 
     def _on_ov_music_wheel(self, e):
-        if not (self._overlay_mode and self._audio_ctrl.available):
+        if not self._overlay_mode:
             return
         ms = self.media_state or {}
         if not ms.get("active"):
             self._on_ov_wheel(e)
+            return
+        if not self._audio_ctrl._ensure_loaded():
+            self._warn_audio_missing_once()
             return
         step = 0.05 if e.delta > 0 else -0.05
         app_id, kind, excl = ms.get("app_id", ""), ms.get("kind", ""), int(self._tracked_pid or 0)
@@ -4656,6 +4967,24 @@ class VodkaRPCApp(ctk.CTk):
 
         threading.Thread(target=_work, daemon=True).start()
 
+    def _ov_stable_hw_template(self, hw_txt: str = "") -> str:
+        """Возвращает шаблон строки показателей с резервом под двузначные/трёхзначные числа, чтобы оверлей не дёргался."""
+        cfg, m = self.config_data, self.hw_metrics
+        parts: list[str] = []
+        if cfg.get("ov_show_cpu", True):
+            parts.append("CPU 99% (99°C)" if m.get("cpu_temp") is not None else "CPU 99%")
+        if cfg.get("ov_show_ram", True):
+            parts.append("RAM 99%")
+        if cfg.get("ov_show_gpu", True) and m.get("gpu_available"):
+            parts.append("GPU 99% (99°C)" if m.get("gpu_temp") is not None else "GPU 99%")
+            vram_tot = m.get("gpu_vram_total_mb", 0.0)
+            vram_pct = (m.get("gpu_vram_used_mb", 0.0) * 100.0 / vram_tot) if vram_tot > 0 else 0.0
+            if vram_pct >= VRAM_HIGH_PCT:
+                parts.append("VRAM 99%!")
+        if cfg.get("ov_show_fps", True) and m.get("fps") is not None:
+            parts.append("FPS 999 (1% 999)" if (cfg.get("ov_show_fps_1low", False) and m.get("fps_1low") is not None) else "FPS 999")
+        return "  •  ".join(parts) if parts else (hw_txt or self.current_badge[0])
+
     def _desired_ov_size(self, has_music: bool, hw_txt: str = "", show_clock: bool = True) -> tuple[int, int]:
         try:
             scale = float(self._get_window_scaling()) or 1.0
@@ -4663,18 +4992,35 @@ class VodkaRPCApp(ctk.CTk):
             scale = 1.0
         if hasattr(self, "ov_hw") and self.ov_hw.winfo_exists():
             try:
-                self.ov_hw.update_idletasks()
-                hw_px = max(72, int(round(self.ov_hw.winfo_reqwidth() / scale)))
-                dot_px = max(12, int(round(self.ov_dot.winfo_reqwidth() / scale))) + 3
-                clk_px = (max(30, int(round(self.ov_clock.winfo_reqwidth() / scale))) + 10) if show_clock else 0
-                bat_px = (max(38, int(round(self.ov_bat.winfo_reqwidth() / scale))) + 6) if (hasattr(self, "ov_bat") and self.ov_bat.winfo_ismapped()) else 0
-                ctrl_px = (max(54, int(round(self.ov_mctrls.winfo_reqwidth() / scale))) + 6) if has_music else 0
-                rbtn_px = max(28, int(round(self._ov_rbtns.winfo_reqwidth() / scale))) + 10
+                tmpl = self._ov_stable_hw_template(hw_txt)
+                bat_st = self.hw_metrics.get("battery")
+                has_bat = bool(bat_st and not bat_st[1])
+                tr_px = int(getattr(self, "_ov_track_px", 0)) if has_music else 0
+                sig = (tmpl, has_music, show_clock, has_bat, tr_px, round(scale, 2))
+                if sig == getattr(self, "_ov_size_sig", None) and self._ov_target_size:
+                    return self._ov_target_size
+                # Измеряем ширину шаблона в реальном DPI-шрифте (size=-int(11*scale)) и переводим в логические px — совпадает с CTkLabel пиксель в пиксель
+                sc_key = round(scale, 2)
+                if getattr(self, "_ov_hw_mfont_sc", None) != sc_key:
+                    self._ov_hw_mfont_sc = sc_key
+                    self._ov_hw_mfont = tkfont.Font(family=UI_FONT, size=-max(9, int(round(11 * scale))), weight="bold")
+                    self._ov_clk_mfont = tkfont.Font(family=UI_FONT, size=-max(8, int(round(10 * scale))), weight="bold")
+                hw_px = max(72, int(round(self._ov_hw_mfont.measure(tmpl) / scale)) + 2)
+                self._ov_cached_hw_px = hw_px
+                dot_px = 15
+                clk_px = (int(round(self._ov_clk_mfont.measure("88:88") / scale)) + 14) if show_clock else 0
+                bat_px = (int(round(self._ov_clk_mfont.measure("BAT 100%") / scale)) + 8) if has_bat else 0
+                # При первом входе в оверлей ov_mctrls ещё не отрисован (reqwidth == 1), поэтому задаём точный минимум по 3 иконкам (58 физ. px)
+                mctrls_req = self.ov_mctrls.winfo_reqwidth() if self.ov_mctrls.winfo_ismapped() else 0
+                ctrl_px = (max(int(round(58 / scale)), int(round(mctrls_req / scale))) + 6) if has_music else 0
+                rbtn_px = 28
                 art_px = 46 if has_music else 0
-                raw_w = art_px + 10 + dot_px + hw_px + clk_px + bat_px + ctrl_px + rbtn_px + 10
-                if has_music:
-                    return (max(268, min(640, raw_w)), OVERLAY_MUSIC_H)
-                return (max(176, min(560, raw_w)), OVERLAY_COMPACT_H)
+                top_row_w = dot_px + hw_px + clk_px + bat_px
+                mid_w = max(top_row_w, tr_px + 14) if has_music else top_row_w
+                raw_w = art_px + 10 + mid_w + ctrl_px + rbtn_px + 2
+                res = (max(264, min(740, raw_w)), OVERLAY_MUSIC_H) if has_music else (max(176, min(560, raw_w)), OVERLAY_COMPACT_H)
+                self._ov_size_sig = sig
+                return res
             except Exception:
                 pass
         est = max(90, int(len(hw_txt or "CPU 0%  •  RAM 0%  •  GPU 0%") * 6.4))
@@ -4693,44 +5039,78 @@ class VodkaRPCApp(ctk.CTk):
             self.after_cancel(self._ov_size_anim)
             self._ov_size_anim = None
         try:
-            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-            sx, sy, cur_w, cur_h = self.winfo_x(), self.winfo_y(), self.winfo_width(), self.winfo_height()
+            scale = max(0.5, float(self._get_window_scaling()))
+            sx, sy, cur_w_px, cur_h_px = self.winfo_x(), self.winfo_y(), self.winfo_width(), self.winfo_height()
+            ml, mt, mr, mb = self._current_ov_monitor(get_all_monitors())
+            mw, mh = max(200, mr - ml), max(200, mb - mt)
         except Exception:
             return
-        if cur_w == tw and cur_h == th:
+        cur_w, cur_h = cur_w_px / scale, cur_h_px / scale
+        if abs(cur_w - tw) < 1.5 and abs(cur_h - th) < 1.5:
             return
-        center_x = sx + cur_w / 2
-        anchor_center = abs(center_x - sw / 2) <= 36
-        anchor_right = (not anchor_center) and (center_x > (sw / 2))
-        anchor_bottom = (sy + cur_h / 2) > (sh / 2)
-        right_edge, bottom_edge = sx + cur_w, sy + cur_h
-        steps = 8
+        center_x = sx + cur_w_px / 2.0
+        mon_mid_x = ml + mw / 2.0
+        anchor_center = abs(center_x - mon_mid_x) <= max(36, int(36 * scale))
+        anchor_right = (not anchor_center) and (center_x > mon_mid_x)
+        anchor_bottom = (sy + cur_h_px / 2.0) > (mt + mh / 2.0)
+        right_edge, bottom_edge = sx + cur_w_px, sy + cur_h_px
+        tw_px, th_px = int(round(tw * scale)), int(round(th * scale))
+        if anchor_center:
+            tx = ml + max(8, (mw - tw_px) // 2)
+        elif anchor_right:
+            tx = max(ml + 8, right_edge - tw_px)
+        else:
+            tx = sx
+        ty = max(mt + 8, bottom_edge - th_px) if anchor_bottom else sy
 
-        def _step(i: int):
+        # Вариант А: мягкий «дышащий» переход (лёгкое притухание -> 1 атомарный resize -> плавный возврат)
+        base_a = 1.0 if self._mini_hovered else self._ov_idle_alpha()
+        low_a = max(0.35, base_a * 0.55)
+
+        def _fade_back(i: int):
             if not self._overlay_mode:
                 self._ov_size_anim = None
                 return
-            e = 1.0 - (1.0 - i / steps) ** 3
-            nw = int(round(cur_w + (tw - cur_w) * e))
-            nh = int(round(cur_h + (th - cur_h) * e))
-            if anchor_center:
-                nx = max(8, (sw - nw) // 2)
-            elif anchor_right:
-                nx = max(8, right_edge - nw)
-            else:
-                nx = sx
-            ny = max(8, bottom_edge - nh) if anchor_bottom else sy
+            tgt = 1.0 if self._mini_hovered else self._ov_idle_alpha()
+            e = 1.0 - (1.0 - i / 6.0) ** 2
             try:
-                self.geometry(f"{nw}x{nh}+{nx}+{ny}")
+                self.attributes("-alpha", min(tgt, low_a + (tgt - low_a) * e))
             except Exception:
                 self._ov_size_anim = None
                 return
-            if i < steps:
-                self._ov_size_anim = self.after(14, lambda: _step(i + 1))
+            if i < 6:
+                self._ov_size_anim = self.after(15, lambda: _fade_back(i + 1))
             else:
                 self._ov_size_anim = None
 
-        _step(1)
+        def _apply_atomic():
+            if not self._overlay_mode:
+                self._ov_size_anim = None
+                return
+            try:
+                self.geometry(f"{tw}x{th}+{tx}+{ty}")
+                self.update_idletasks()
+            except Exception:
+                self._ov_size_anim = None
+                return
+            self._ov_size_anim = self.after(14, lambda: _fade_back(1))
+
+        def _fade_dip(i: int):
+            if not self._overlay_mode:
+                self._ov_size_anim = None
+                return
+            a = base_a - (base_a - low_a) * (i / 3.0)
+            try:
+                self.attributes("-alpha", max(0.30, a))
+            except Exception:
+                _apply_atomic()
+                return
+            if i < 3:
+                self._ov_size_anim = self.after(13, lambda: _fade_dip(i + 1))
+            else:
+                self._ov_size_anim = self.after(10, _apply_atomic)
+
+        _fade_dip(1)
 
     def _snap_ov_corner(self, corner: str, mon_rect: tuple[int, int, int, int] | None = None):
         if mon_rect is None:
@@ -4760,7 +5140,9 @@ class VodkaRPCApp(ctk.CTk):
         if not self.overlay_container:
             self._build_overlay_ui()
         has_m = bool(self.media_state.get("active"))
-        tw, th = self._desired_ov_size(has_m)
+        self._ov_size_sig = None
+        self._sync_overlay_strip(allow_resize=False)
+        tw, th = self._desired_ov_size(has_m, show_clock=bool(self.config_data.get("ov_show_clock", True)) and bool(self._tracked_pid))
         self._ov_has_music, self._ov_target_size = has_m, (tw, th)
         ox, oy = self.config_data.get("overlay_x"), self.config_data.get("overlay_y")
         if isinstance(ox, int) and isinstance(oy, int) and is_rect_on_any_monitor(ox, oy, tw, th):
@@ -4789,6 +5171,7 @@ class VodkaRPCApp(ctk.CTk):
                     except Exception:
                         pass
             self.root_container.pack_forget()
+            self.minsize(1, 1)
             self.overlay_container.pack(fill="both", expand=True)
             self.overrideredirect(True)
             self._set_ov_transparent(True)
@@ -4827,83 +5210,56 @@ class VodkaRPCApp(ctk.CTk):
                 except Exception:
                     pass
 
-    def _stop_ov_marquee(self):
-        if self._ov_marq_job:
-            self.after_cancel(self._ov_marq_job)
-            self._ov_marq_job = None
-
-    def _on_ov_track_resize(self, _e=None):
-        if self._overlay_mode and self._ov_has_music and self._ov_marq_txt:
-            self._update_ov_track_marquee(self._ov_marq_txt)
-
-    def _update_ov_track_marquee(self, txt: str):
+    def _update_ov_track_text(self, txt: str):
+        """Отображает название трека целиком и вычисляет его ширину для плавного расширения оверлея."""
         if not (self._overlay_mode and hasattr(self, "ov_track_cv") and self.ov_track_cv.winfo_exists()):
-            self._stop_ov_marquee()
+            self._ov_track_px = 0
             return
+        try:
+            scale = max(0.5, float(self._get_window_scaling()))
+        except Exception:
+            scale = 1.0
+        max_track_px = 560
+        disp = txt
+        raw_px = int(round(self._ov_track_font.measure(disp) / scale))
+        if raw_px > max_track_px:
+            lo, hi = 1, len(txt)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if int(round(self._ov_track_font.measure(txt[:mid].rstrip() + "…") / scale)) <= max_track_px:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            disp = txt[:lo].rstrip() + "…"
+            raw_px = int(round(self._ov_track_font.measure(disp) / scale))
+        self._ov_track_px = raw_px
         cur_drawn = self.ov_track_cv.itemcget(self._ov_track_tid, "text")
-        if txt != self._ov_marq_txt or cur_drawn != txt:
-            self._ov_marq_txt = txt
-            self._ov_marq_tw = self._ov_track_font.measure(txt)
-            self._ov_marq_x = 0.0
-            self._ov_marq_dir = -1
-            self._ov_marq_pause = 40
-            self.ov_track_cv.itemconfigure(self._ov_track_tid, text=txt, fill=self.t["text_muted"])
+        if disp != self._ov_track_txt or cur_drawn != disp:
+            self._ov_track_txt = disp
+            self.ov_track_cv.itemconfigure(self._ov_track_tid, text=disp, fill=self.t["text_muted"])
             self.ov_track_cv.coords(self._ov_track_tid, 0, 9)
-        avail = self.ov_track_cv.winfo_width()
-        if avail < 60:
-            self._ov_marq_x = 0.0
-            self._ov_marq_dir = -1
-            self.ov_track_cv.coords(self._ov_track_tid, 0, 9)
-            if self._ov_marq_job is None:
-                self._ov_marq_job = self.after(60, self._tick_ov_marquee)
-            return
-        overflow = self._ov_marq_tw - avail + 10
-        if overflow <= 0:
-            self._stop_ov_marquee()
-            if self._ov_marq_x != 0.0:
-                self._ov_marq_x = 0.0
-                self._ov_marq_dir = -1
-                self.ov_track_cv.coords(self._ov_track_tid, 0, 9)
-            return
-        clamped = max(-float(overflow), min(0.0, self._ov_marq_x))
-        if clamped != self._ov_marq_x:
-            self._ov_marq_x = clamped
-            self.ov_track_cv.coords(self._ov_track_tid, self._ov_marq_x, 9)
-        if self._ov_marq_job is None:
-            self._ov_marq_job = self.after(30, self._tick_ov_marquee)
 
-    def _tick_ov_marquee(self):
-        self._ov_marq_job = None
-        if not (self._overlay_mode and self._window_visible and self._ov_has_music and hasattr(self, "ov_track_cv") and self.ov_track_cv.winfo_exists()):
-            return
-        avail = self.ov_track_cv.winfo_width()
-        if avail < 60:
-            self._ov_marq_x = 0.0
-            self._ov_marq_dir = -1
-            self.ov_track_cv.coords(self._ov_track_tid, 0, 9)
-            self._ov_marq_job = self.after(60, self._tick_ov_marquee)
-            return
-        overflow = self._ov_marq_tw - avail + 10
-        if overflow <= 0:
-            self._ov_marq_x = 0.0
-            self._ov_marq_dir = -1
-            self.ov_track_cv.coords(self._ov_track_tid, 0, 9)
-            return
-        if self._ov_marq_pause > 0:
-            self._ov_marq_pause -= 1
+    @staticmethod
+    def _format_music_vol_text(ms: dict, pct: int | None) -> str:
+        kind = str(ms.get("kind") or "").lower()
+        low = str(ms.get("app_id") or "").lower()
+        if kind == "spotify" or "spotify" in low:
+            loc_ru, loc_en = "в Spotify", "in Spotify"
+        elif kind == "yandex" or "yandex" in low:
+            loc_ru, loc_en = "в Я.Музыке", "in Yandex Music"
+        elif kind == "soundcloud" or "soundcloud" in low:
+            loc_ru, loc_en = "в SoundCloud", "in SoundCloud"
+        elif kind == "browser" or any(b in low for b in ("chrome", "firefox", "msedge", "opera", "brave", "vivaldi", "browser")):
+            loc_ru, loc_en = "в браузере", "in browser"
+        elif "applemusic" in low or "itunes" in low:
+            loc_ru, loc_en = "в Apple Music", "in Apple Music"
+        elif "vk" in low:
+            loc_ru, loc_en = "в VK Музыке", "in VK Music"
         else:
-            self._ov_marq_x += 0.8 * self._ov_marq_dir
-            if self._ov_marq_dir < 0 and self._ov_marq_x <= -overflow:
-                self._ov_marq_x = -float(overflow)
-                self._ov_marq_dir = 1
-                self._ov_marq_pause = 36
-            elif self._ov_marq_dir > 0 and self._ov_marq_x >= 0.0:
-                self._ov_marq_x = 0.0
-                self._ov_marq_dir = -1
-                self._ov_marq_pause = 44
-            self._ov_marq_x = max(-float(overflow), min(0.0, self._ov_marq_x))
-            self.ov_track_cv.coords(self._ov_track_tid, self._ov_marq_x, 9)
-        self._ov_marq_job = self.after(25, self._tick_ov_marquee)
+            loc_ru, loc_en = "", ""
+        if loc_ru:
+            return L(f"Громкость музыки {loc_ru}: {pct}%", f"Music volume {loc_en}: {pct}%")
+        return L(f"Громкость музыки: {pct}%", f"Music volume: {pct}%")
 
     def _sync_overlay_strip(self, allow_resize: bool = True):
         if not (self._overlay_mode and self.overlay_strip):
@@ -4912,14 +5268,14 @@ class VodkaRPCApp(ctk.CTk):
         dot_col = self.current_badge[1]
         if self._ui_chg("ov_dot", dot_col):
             self.ov_dot.configure(text_color=dot_col)
-        show_clk = bool(cfg.get("ov_show_clock", True))
+        show_clk = bool(cfg.get("ov_show_clock", True)) and bool(self._tracked_pid)
         if show_clk:
             now_hm = datetime.datetime.now().strftime("%H:%M")
             if self._ui_chg("ov_clk", now_hm):
                 self.ov_clock.configure(text=now_hm)
-            if not self.ov_clock.winfo_ismapped():
-                self.ov_clock.pack(side="left", padx=(8, 2))
-        elif self.ov_clock.winfo_ismapped():
+            if not self.ov_clock.winfo_manager():
+                self.ov_clock.pack(side="left")
+        elif self.ov_clock.winfo_manager():
             self.ov_clock.pack_forget()
 
         bat = m.get("battery")
@@ -4929,10 +5285,17 @@ class VodkaRPCApp(ctk.CTk):
             bcol = t["red"] if bpct <= 15 else (t["yellow"] if bpct <= 30 else t["text_muted"])
             if self._ui_chg("ov_bat", (btxt, bcol)):
                 self.ov_bat.configure(text=btxt, text_color=bcol)
-            if not self.ov_bat.winfo_ismapped():
+            if not self.ov_bat.winfo_manager():
                 self.ov_bat.pack(side="left", padx=(6, 0))
-        elif hasattr(self, "ov_bat") and self.ov_bat.winfo_ismapped():
+        elif hasattr(self, "ov_bat") and self.ov_bat.winfo_manager():
             self.ov_bat.pack_forget()
+
+        meta_needed = show_clk or (hasattr(self, "ov_bat") and bool(self.ov_bat.winfo_manager()))
+        if hasattr(self, "_ov_meta"):
+            if meta_needed and not self._ov_meta.winfo_manager():
+                self._ov_meta.pack(side="left", expand=True, padx=(8, 4))
+            elif (not meta_needed) and self._ov_meta.winfo_manager():
+                self._ov_meta.pack_forget()
 
         parts: list[str] = []
         ct = m.get("cpu_temp")
@@ -4961,9 +5324,18 @@ class VodkaRPCApp(ctk.CTk):
                 show_1low = bool(cfg.get("ov_show_fps_1low", False))
                 parts.append(f"FPS {fps_v} (1% {low1_v})" if (show_1low and low1_v is not None) else f"FPS {fps_v}")
         hw_txt = "  •  ".join(parts) if parts else self.current_badge[0]
-        if time.time() < self._ov_vol_until and self._ov_vol_pct is not None:
-            if self._ov_vol_kind == "music":
-                vol_txt = L(f"Громкость музыки: {self._ov_vol_pct}%", f"Music volume: {self._ov_vol_pct}%")
+        vol_active = time.time() < self._ov_vol_until and (self._ov_vol_pct is not None or self._ov_vol_kind == "system")
+        if vol_active:
+            if self._ov_vol_kind == "opacity":
+                vol_txt = L(f"Прозрачность оверлея: {self._ov_vol_pct}%", f"Overlay opacity: {self._ov_vol_pct}%")
+            elif self._ov_vol_kind == "music":
+                vol_txt = self._format_music_vol_text(self.media_state or {}, self._ov_vol_pct)
+            elif self._ov_vol_kind == "system":
+                vol_txt = (
+                    L(f"Громкость Windows: {self._ov_vol_pct}%", f"Windows volume: {self._ov_vol_pct}%")
+                    if self._ov_vol_pct is not None and self._ov_vol_pct >= 0
+                    else L("Громкость Windows", "Windows volume")
+                )
             else:
                 vol_txt = L(f"Громкость игры: {self._ov_vol_pct}%", f"Game volume: {self._ov_vol_pct}%")
             if self._ui_chg("ov_hw", (vol_txt, "vol", self._ov_vol_kind)):
@@ -4980,7 +5352,7 @@ class VodkaRPCApp(ctk.CTk):
             tr = f"{prefix} {art} – {ttl}" if art else f"{prefix} {ttl}"
             if not self.ov_track_cv.winfo_ismapped():
                 self.ov_track_cv.pack(fill="x")
-            self._update_ov_track_marquee(tr)
+            self._update_ov_track_text(tr)
             if self._ui_chg("ov_ply", playing):
                 self.ov_play_btn.configure(image=self._ov_tk_icons["pause" if playing else "play"])
             if not self.ov_mctrls.winfo_ismapped():
@@ -5004,30 +5376,146 @@ class VodkaRPCApp(ctk.CTk):
                 self.ov_art_box.pack_forget()
             if self.ov_mctrls.winfo_ismapped():
                 self.ov_mctrls.pack_forget()
-            self._stop_ov_marquee()
             if self.ov_track_cv.winfo_ismapped():
                 self.ov_track_cv.pack_forget()
             self._ov_art_id = None
-            self._ov_marq_txt = ""
+            self._ov_track_txt = ""
+            self._ov_track_px = 0
 
         self._ov_has_music = show_m
-        if allow_resize:
+        if allow_resize and not vol_active:
             tw, th = self._desired_ov_size(show_m, hw_txt, show_clk)
             self._animate_overlay_size(tw, th)
+
+    def _set_ov_fs_hidden(self, hidden: bool, instant: bool = False):
+        if self._ov_fs_hidden == hidden and not (instant and self._ov_fs_anim):
+            return
+        if self._ov_fs_anim:
+            self.after_cancel(self._ov_fs_anim)
+            self._ov_fs_anim = None
+        self._ov_fs_hidden = hidden
+        try:
+            hwnd = self._top_hwnd()
+        except Exception:
+            return
+
+        if instant:
+            try:
+                ex = user32.GetWindowLongW(hwnd, -20)
+                if hidden:
+                    user32.SetWindowLongW(hwnd, -20, ex | 0x00000020)
+                    set_dwm_cloak(hwnd, True)
+                else:
+                    user32.SetWindowLongW(hwnd, -20, ex & ~0x00000020)
+                    if self._ov_fs_base_pos:
+                        bx, by = self._ov_fs_base_pos
+                        self.geometry(f"+{bx}+{by}")
+                    set_dwm_cloak(hwnd, False)
+                    self.attributes("-alpha", 1.0 if self._mini_hovered else self._ov_idle_alpha())
+            except Exception:
+                pass
+            if not hidden:
+                self._ov_fs_base_pos = None
+            return
+
+        if self._ov_fs_base_pos is None:
+            try:
+                self._ov_fs_base_pos = (self.winfo_x(), self.winfo_y())
+            except Exception:
+                self._ov_fs_base_pos = None
+        base_pos = self._ov_fs_base_pos
+        slide_dy = -8
+
+        if hidden:
+            try:
+                start_a = float(self.attributes("-alpha"))
+            except Exception:
+                start_a = self._ov_idle_alpha()
+            out_steps = 8
+
+            def _fs_out(i: int):
+                if not self._overlay_mode or not self._ov_fs_hidden:
+                    self._ov_fs_anim = None
+                    return
+                t_k = min(1.0, i / float(out_steps))
+                a = start_a * ((1.0 - t_k) ** 2)
+                try:
+                    if base_pos:
+                        cy = int(round(base_pos[1] + slide_dy * t_k))
+                        self.geometry(f"+{base_pos[0]}+{cy}")
+                    self.attributes("-alpha", max(0.0, a))
+                except Exception:
+                    self._ov_fs_anim = None
+                    return
+                if i < out_steps:
+                    self._ov_fs_anim = self.after(13, lambda: _fs_out(i + 1))
+                else:
+                    self._ov_fs_anim = None
+                    try:
+                        ex = user32.GetWindowLongW(hwnd, -20)
+                        user32.SetWindowLongW(hwnd, -20, ex | 0x00000020)
+                        set_dwm_cloak(hwnd, True)
+                        if base_pos:
+                            self.geometry(f"+{base_pos[0]}+{base_pos[1]}")
+                    except Exception:
+                        pass
+
+            _fs_out(1)
+        else:
+            target_a = 1.0 if self._mini_hovered else self._ov_idle_alpha()
+            in_steps = 12
+            try:
+                ex = user32.GetWindowLongW(hwnd, -20)
+                user32.SetWindowLongW(hwnd, -20, ex & ~0x00000020)
+                if base_pos:
+                    self.geometry(f"+{base_pos[0]}+{base_pos[1] + slide_dy}")
+                self.attributes("-alpha", 0.0)
+                set_dwm_cloak(hwnd, False)
+            except Exception:
+                pass
+
+            def _fs_in(i: int):
+                if not self._overlay_mode or self._ov_fs_hidden:
+                    self._ov_fs_anim = None
+                    return
+                t_k = min(1.0, i / float(in_steps))
+                e = 1.0 - (1.0 - t_k) ** 3
+                try:
+                    if base_pos:
+                        cy = int(round(base_pos[1] + slide_dy * (1.0 - e)))
+                        self.geometry(f"+{base_pos[0]}+{cy}")
+                    self.attributes("-alpha", max(0.02, min(target_a, target_a * e)))
+                except Exception:
+                    self._ov_fs_anim = None
+                    return
+                if i < in_steps:
+                    self._ov_fs_anim = self.after(13, lambda: _fs_in(i + 1))
+                else:
+                    self._ov_fs_anim = None
+                    try:
+                        if base_pos:
+                            self.geometry(f"+{base_pos[0]}+{base_pos[1]}")
+                        self.attributes("-alpha", 1.0 if self._mini_hovered else self._ov_idle_alpha())
+                    except Exception:
+                        pass
+                    self._ov_fs_base_pos = None
+
+            _fs_in(1)
 
     def _exit_overlay(self):
         if not self._overlay_mode:
             return
-        self._stop_ov_marquee()
+        if self._ov_fs_hidden or self._ov_fs_anim:
+            self._set_ov_fs_hidden(False, instant=True)
         if self._ov_size_anim:
             self.after_cancel(self._ov_size_anim)
             self._ov_size_anim = None
         self._save_overlay_pos()
         self._overlay_mode = self._overlay_by_game = self._mini_hovered = False
         self._ov_art_id = None
-        self._ov_marq_txt = ""
-        self._ov_marq_x = 0.0
-        self._ov_marq_dir = -1
+        self._ov_track_txt = ""
+        self._ov_track_px = 0
+        self._ov_size_sig = None
         self._launcher_pid = self._launcher_gone_since = None
         self._launcher_exe_name = ""
         try:
@@ -5038,13 +5526,16 @@ class VodkaRPCApp(ctk.CTk):
 
         def _mid():
             self._set_ov_transparent(False)
-            self.overrideredirect(False)
-            apply_dwm_style(self, self.t["bg_main"])
-            self._apply_sharp_icon()
             if self.overlay_container:
                 self.overlay_container.destroy()
                 self.overlay_container = self.overlay_strip = None
+            self.overrideredirect(False)
+            self.update_idletasks()
             self.attributes("-topmost", False)
+            self.minsize(MAIN_W, MAIN_H)
+            self.resizable(False, False)
+            apply_dwm_style(self, self.t["bg_main"])
+            self._apply_sharp_icon()
             self.root_container.pack(fill="both", expand=True)
             self._sync_all_dashboards()
 
@@ -5096,7 +5587,6 @@ class VodkaRPCApp(ctk.CTk):
             self.alttab_mute_var.set(bool(c.get("auto_mute_alttab", False)))
             self.fps_mon_var.set(bool(c.get("fps_monitor_enabled", False)))
             self._update_fps_status_ui()
-            self.hk_stealth_btn.configure(text=L("Выключено", "Off") if c.get("stealth_hotkey_label", "") in ("", "Выключено", "Off") else c.get("stealth_hotkey_label", ""))
             self.hk_overlay_btn.configure(text=L("Выключено", "Off") if c.get("overlay_hotkey_label", "") in ("", "Выключено", "Off") else c.get("overlay_hotkey_label", ""))
             self.hk_screenshot_btn.configure(text=L("Выключено", "Off") if c.get("screenshot_hotkey_label", "") in ("", "Выключено", "Off") else c.get("screenshot_hotkey_label", ""))
             self._sync_screenshot_fmt_pills()
@@ -5249,38 +5739,66 @@ class VodkaRPCApp(ctk.CTk):
                 pass
 
     def _rebuild_main_ui(self, restore_tab: bool = True, update_chrome: bool = False):
-        hwnd = self._top_hwnd()
-        if self._window_visible:
-            set_dwm_cloak(hwnd, True)
-        try:
-            cur_tab = self._active_tab_idx
-            self._retranslate_status()
-            self._preset_imgs.clear()
-            self._build_ui()
-            self._load_fields_from_config()
-            self._refresh_process_list()
-            self._apply_preset_thumbs()
-            self._sync_all_dashboards()
-            self._render_history_ui()
-            if update_chrome:
-                apply_dwm_style(self, self.t["bg_main"])
-                self.tray_icon.update_icon_set(build_tray_icon_set(self.t["tray_idle"]))
-            if self.tray_popup is not None:
+        def _do_rebuild():
+            hwnd = self._top_hwnd()
+            if self._window_visible:
                 try:
-                    self.tray_popup.destroy()
+                    self.attributes("-alpha", 0.0)
+                    set_dwm_cloak(hwnd, True)
                 except Exception:
                     pass
-                self.tray_popup = None
-            if restore_tab:
-                self._select_tab(cur_tab, animate=False)
-            self.update_idletasks()
-            self.update()
-            gc.collect()
-        finally:
-            if self._window_visible:
-                set_dwm_cloak(hwnd, False)
-            self._apply_sharp_icon()
-            self.after(60, self._apply_sharp_icon)
+            try:
+                cur_tab = self._active_tab_idx
+                self._retranslate_status()
+                self._preset_imgs.clear()
+                self._build_ui()
+                self._load_fields_from_config()
+                self._refresh_process_list()
+                self._apply_preset_thumbs()
+                self._sync_all_dashboards()
+                self._render_history_ui()
+                if update_chrome:
+                    apply_dwm_style(self, self.t["bg_main"])
+                    self.tray_icon.update_icon_set(build_tray_icon_set(self.t["tray_idle"]))
+                if self.tray_popup is not None:
+                    try:
+                        self.tray_popup.destroy()
+                    except Exception:
+                        pass
+                    self.tray_popup = None
+                if restore_tab:
+                    self._select_tab(cur_tab, animate=False)
+                self.update_idletasks()
+                self.update()
+                gc.collect()
+            finally:
+                if self._window_visible:
+                    try:
+                        set_dwm_cloak(self._top_hwnd(), False)
+                    except Exception:
+                        pass
+                    self._fade_in_main()
+                self._apply_sharp_icon()
+                self.after(60, self._apply_sharp_icon)
+
+        if not self._window_visible:
+            _do_rebuild()
+            return
+
+        out_steps = 7
+        def _fade_out(i: int = 1):
+            t_k = min(1.0, i / float(out_steps))
+            try:
+                self.attributes("-alpha", max(0.0, (1.0 - t_k) ** 2))
+            except Exception:
+                _do_rebuild()
+                return
+            if i < out_steps:
+                self.after(12, lambda: _fade_out(i + 1))
+            else:
+                self.after(10, _do_rebuild)
+
+        _fade_out(1)
 
     def _on_lang_chg(self, lang: str):
         lang = "en" if str(lang).lower().startswith("en") else "ru"
@@ -5496,12 +6014,28 @@ class VodkaRPCApp(ctk.CTk):
     def _on_theme_chg(self, key):
         if key not in THEMES or key == self.config_data.get("theme"):
             return
-        self._capture_ui_to_config()
-        self.config_data["theme"] = key
-        self.t = THEMES[key]
-        save_json(CONFIG_PATH, self.config_data)
-        self._rebuild_main_ui(restore_tab=True, update_chrome=True)
-        self._flash_saved()
+        target_name = THEMES[key]["label"]
+
+        def _apply():
+            self._capture_ui_to_config()
+            self.config_data["theme"] = key
+            self.t = THEMES[key]
+            save_json(CONFIG_PATH, self.config_data)
+            self._rebuild_main_ui(restore_tab=True, update_chrome=True)
+            self._flash_saved()
+
+        self._show_confirm_dialog(
+            title=L("Смена темы – VODKA GTA RPC", "Change Theme – VODKA GTA RPC"),
+            heading=L("Смена темы оформления", "Change Interface Theme"),
+            body=L(
+                f"Переключить оформление на «{target_name}»? Окно ненадолго погаснет и откроется снова уже в новой теме.",
+                f"Switch theme to «{target_name}»? The window will briefly fade out and reopen in the new theme.",
+            ),
+            ok_text=L("Применить", "Apply"),
+            cancel_text=L("Отмена", "Cancel"),
+            on_ok=_apply,
+            ok_style="accent",
+        )
 
     def _select_icon(self, key, save_dirty=True):
         t = self.t
@@ -5580,15 +6114,12 @@ class VodkaRPCApp(ctk.CTk):
             d.update_music(self.media_state, m_en)
         self._update_music_status_label()
 
-    # --- Глобальные хоткеи («Невидимка» и Оверлей) ---
+    # --- Глобальные хоткеи (Оверлей и Скриншот) ---
     def _update_pause_label(self):
-        hk = self.config_data.get("stealth_hotkey_label", "Выключено")
-        self.pause_sw.configure(text=L(f"Скрыть активность ({hk})", f"Hide Activity ({hk})") if hk and hk not in ("Выключено", "Off") else L("Скрыть активность", "Hide Activity"))
+        self.pause_sw.configure(text=L("Скрыть активность", "Hide Activity"))
 
     def _on_global_hotkey(self, hid: int):
-        if hid == 1:
-            self._toggle_pause_anywhere()
-        elif hid == 2:
+        if hid == 2:
             self._toggle_overlay_anywhere()
         elif hid == 3:
             self._take_screenshot_anywhere()
@@ -5623,11 +6154,8 @@ class VodkaRPCApp(ctk.CTk):
         if not (self._overlay_mode and self._window_visible):
             return
         try:
-            if hasattr(self, "ov_track_cv") and self.ov_track_cv.winfo_exists() and self._ov_marq_txt:
-                self.ov_track_cv.itemconfigure(self._ov_track_tid, text=self._ov_marq_txt, fill=self.t["text_muted"])
-                self._ov_marq_x = 0.0
-                self._ov_marq_dir = -1
-                self._ov_marq_pause = 30
+            if hasattr(self, "ov_track_cv") and self.ov_track_cv.winfo_exists() and self._ov_track_txt:
+                self.ov_track_cv.itemconfigure(self._ov_track_tid, text=self._ov_track_txt, fill=self.t["text_muted"])
                 self.ov_track_cv.coords(self._ov_track_tid, 0, 9)
                 self.ov_track_cv.update_idletasks()
             self._sync_overlay_strip(allow_resize=False)
@@ -5672,7 +6200,7 @@ class VodkaRPCApp(ctk.CTk):
         else:
             self._enter_overlay(False)
 
-    def _start_hk_rec(self, kind: str = "stealth"):
+    def _start_hk_rec(self, kind: str = "overlay"):
         if self._recording_hk == kind:
             self._cancel_hk_rec()
             return
@@ -5707,32 +6235,26 @@ class VodkaRPCApp(ctk.CTk):
             return
         mods = MOD_NOREPEAT | (MOD_CONTROL if ctrl else 0) | (MOD_ALT if alt else 0) | (MOD_SHIFT if shift else 0)
         lbl = " + ".join(([p for p, ok in (("Ctrl", ctrl), ("Alt", alt), ("Shift", shift)) if ok]) + [VK_NAMES[vk]])
-        for other in ("stealth", "overlay", "screenshot"):
+        for other in ("overlay", "screenshot"):
             if other != kind and self.config_data.get(f"{other}_hotkey_mods") == mods and self.config_data.get(f"{other}_hotkey_vk") == vk:
                 self.config_data.update({f"{other}_hotkey_label": "Выключено", f"{other}_hotkey_mods": 0, f"{other}_hotkey_vk": 0})
                 if other in self.hk_btns:
                     self.hk_btns[other].configure(text=L("Выключено", "Off"))
-                self.tray_icon.set_hotkey(HK_IDS.get(other, 1), 0, 0)
-                if other == "stealth":
-                    self._update_pause_label()
+                self.tray_icon.set_hotkey(HK_IDS.get(other, 2), 0, 0)
                 self._log(L(f"Хоткей {lbl} снят с дублирующего действия", f"Hotkey {lbl} cleared from duplicate action"))
         self.config_data.update({f"{kind}_hotkey_label": lbl, f"{kind}_hotkey_mods": mods, f"{kind}_hotkey_vk": vk})
         save_json(CONFIG_PATH, self.config_data)
         self._cancel_hk_rec()
-        self.tray_icon.set_hotkey(HK_IDS.get(kind, 1), mods, vk)
-        if kind == "stealth":
-            self._update_pause_label()
+        self.tray_icon.set_hotkey(HK_IDS.get(kind, 2), mods, vk)
         self._flash_saved()
 
-    def _clear_hk(self, kind: str = "stealth"):
+    def _clear_hk(self, kind: str = "overlay"):
         if self._recording_hk == kind:
             self._cancel_hk_rec()
         self.config_data.update({f"{kind}_hotkey_label": "Выключено", f"{kind}_hotkey_mods": 0, f"{kind}_hotkey_vk": 0})
         save_json(CONFIG_PATH, self.config_data)
         self.hk_btns[kind].configure(text=L("Выключено", "Off"))
-        self.tray_icon.set_hotkey(HK_IDS.get(kind, 1), 0, 0)
-        if kind == "stealth":
-            self._update_pause_label()
+        self.tray_icon.set_hotkey(HK_IDS.get(kind, 2), 0, 0)
         self._flash_saved()
 
     # --- Лаунчер, Discord, процессы и звук ---
@@ -5915,13 +6437,6 @@ class VodkaRPCApp(ctk.CTk):
                 self._set_entry(self.procs_entry, ", ".join(cur))
                 self._commit_autosave(True)
 
-    def _reset_default_procs(self):
-        defs = list(DEFAULT_CONFIG["process_names"])
-        self._set_entry(self.procs_entry, ", ".join(defs))
-        self.config_data["process_names"] = defs
-        self._commit_autosave(True)
-        self._log(L("Восстановлен стандартный список процессов игры", "Default game process list restored"))
-
     def _start_catch(self):
         if not self._catching_game:
             self._catching_game = True
@@ -6098,12 +6613,17 @@ class VodkaRPCApp(ctk.CTk):
 
     def _present_toplevel(self, win: ctk.CTkToplevel, w: int, h: int, grab: bool = False):
         """Центрирует модальное окно поверх главного, применяет DWM/иконку и плавно проявляет."""
-        px = max(8, min(self.winfo_rootx() + max(0, (self.winfo_width() - w) // 2), self.winfo_screenwidth() - w - 8))
-        py = max(8, min(self.winfo_rooty() + max(0, (self.winfo_height() - h) // 2), self.winfo_screenheight() - h - 8))
+        try:
+            sc = max(0.5, float(self._get_window_scaling()))
+        except Exception:
+            sc = 1.0
+        w_px, h_px = int(round(w * sc)), int(round(h * sc))
+        px = max(8, min(self.winfo_rootx() + max(0, (self.winfo_width() - w_px) // 2), self.winfo_screenwidth() - w_px - 8))
+        py = max(8, min(self.winfo_rooty() + max(0, (self.winfo_height() - h_px) // 2), self.winfo_screenheight() - h_px - 8))
         win.geometry(f"{w}x{h}+{px}+{py}")
         apply_dwm_style(win, self.t["bg_main"])
         self._apply_window_icon(win)
-        win.deiconify()
+        reveal_toplevel_cloaked(win)
         win.lift()
         if grab:
             try:
@@ -6228,7 +6748,11 @@ class VodkaRPCApp(ctk.CTk):
         win.bind("<Escape>", lambda _e: win.destroy())
 
         win.update_idletasks()
-        w, h = 486, max(300, win.winfo_reqheight() + 4)
+        try:
+            sc = max(0.5, float(self._get_window_scaling()))
+        except Exception:
+            sc = 1.0
+        w, h = 486, max(280, min(560, int(round(win.winfo_reqheight() / sc)) + 10))
         self._present_toplevel(win, w, h, grab=False)
 
     @staticmethod
@@ -6279,9 +6803,7 @@ class VodkaRPCApp(ctk.CTk):
     def _update_btn_label(self, tag: str) -> str:
         return L(f"Обновить до {tag}", f"Update to {tag}")
 
-    def _show_update_dialog(self, tag: str, html_url: str, dl_url: str = "", body: str = "", expected_sha256: str = ""):
-        if getattr(self, "_ota_running", False):
-            return
+    def _show_update_dialog(self, tag: str, html_url: str, dl_url: str = "", body: str = "", expected_sha256: str = "", size_bytes: int = 0):
         old = getattr(self, "_upd_dialog", None)
         if old and old.winfo_exists():
             try:
@@ -6294,37 +6816,66 @@ class VodkaRPCApp(ctk.CTk):
         win = ctk.CTkToplevel(self)
         self._upd_dialog = win
         win.withdraw()
-        win.title(L(f"Обновление до {tag}", f"Update to {tag}"))
+        ver_clean = tag.lstrip("vV")
+        size_mib = (size_bytes / (1024 * 1024)) if size_bytes > 0 else 0.0
+        size_str = L(f" · {size_mib:.1f} МиБ", f" · {size_mib:.1f} MiB") if size_mib > 0 else ""
+        win.title(L(f"Обновление VODKA GTA RPC {ver_clean}", f"Update VODKA GTA RPC {ver_clean}"))
         win.configure(fg_color=t["bg_main"])
         win.resizable(False, False)
         win.transient(self)
 
-        card = ctk.CTkFrame(win, fg_color=t["bg_card"], corner_radius=12, border_width=1, border_color=t["border"])
+        card = ctk.CTkFrame(win, fg_color=t["bg_card"], corner_radius=14, border_width=1, border_color=t["border"])
         card.pack(fill="both", expand=True, padx=14, pady=14)
-
-        head = ctk.CTkFrame(card, fg_color="transparent")
-        head.pack(fill="x", padx=16, pady=(14, 4))
-        ctk.CTkLabel(head, text=L(f"Доступно обновление {tag}", f"Update {tag} Available"), font=ui_font(15, True), text_color=t["text_main"]).pack(side="left")
-        ctk.CTkLabel(head, text=f"v{APP_VERSION}  →  {tag}", font=ui_font(11, True), text_color=t["green"]).pack(side="right")
-
-        notes_box = ctk.CTkTextbox(
-            card, fg_color=t["bg_input"], text_color=t["text_main"], font=ui_font(11),
-            corner_radius=8, border_width=1, border_color=t["border"], wrap="word",
-        )
-        notes_box.pack(fill="both", expand=True, padx=16, pady=(6, 8))
-        notes_box.insert("1.0", self._format_release_notes(body))
-        notes_box.configure(state="disabled")
 
         ctk.CTkLabel(
             card,
-            text=L("Программа тихо скачает и установит обновление, а затем перезапустится сама.", "The app will download and install the update silently, then relaunch automatically."),
-            font=ui_font(10), text_color=t["text_muted"], wraplength=400, justify="left",
-        ).pack(anchor="w", padx=16, pady=(0, 10))
+            text=L(f"Доступна версия VODKA GTA RPC {ver_clean}{size_str}", f"VODKA GTA RPC {ver_clean} Available{size_str}"),
+            font=ui_font(15, True), text_color=t["text_main"], anchor="w",
+        ).pack(fill="x", padx=18, pady=(16, 4))
+
+        ctk.CTkLabel(
+            card,
+            text=L(f"Установлена версия {APP_VERSION}", f"Installed version {APP_VERSION}"),
+            font=ui_font(11), text_color=t["text_muted"], anchor="w",
+        ).pack(fill="x", padx=18, pady=(0, 8))
+
+        ctk.CTkLabel(
+            card,
+            text=L(
+                "VODKA GTA RPC проверит загруженный файл по контрольной сумме SHA-256 из источника GitHub.",
+                "VODKA GTA RPC will verify the downloaded file against the GitHub SHA-256 checksum.",
+            ),
+            font=ui_font(11), text_color=t["text_muted"], wraplength=424, justify="left", anchor="w",
+        ).pack(fill="x", padx=18, pady=(0, 10))
+
+        notes_box = ctk.CTkTextbox(
+            card, fg_color=t["bg_main"], text_color=t["text_main"], font=ui_font(11),
+            corner_radius=10, border_width=1, border_color=t["border"], wrap="word",
+        )
+        notes_box.pack(fill="both", expand=True, padx=18, pady=(0, 10))
+        notes_box.insert("1.0", self._format_release_notes(body))
+        notes_box.configure(state="disabled")
+
+        foot_lbl = ctk.CTkLabel(
+            card,
+            text=L("Настройки и статистика сессий останутся на месте.", "Your settings and session stats will be preserved."),
+            font=ui_font(11), text_color=t["text_muted"], wraplength=424, justify="left", anchor="w",
+        )
+        foot_lbl.pack(fill="x", padx=18, pady=(0, 8))
+
+        prog_wrap = ctk.CTkFrame(card, fg_color="transparent")
+        prog_bar = ctk.CTkProgressBar(prog_wrap, height=7, corner_radius=4, fg_color=t["bg_input"], progress_color=t["accent"])
+        prog_bar.set(0.0)
+        prog_bar.pack(fill="x")
+        prog_lbl = ctk.CTkLabel(prog_wrap, text="", font=ui_font(10, True), text_color=t["accent_alt"], anchor="w")
+        prog_lbl.pack(fill="x", pady=(3, 0))
 
         btns = ctk.CTkFrame(card, fg_color="transparent")
-        btns.pack(fill="x", padx=16, pady=(0, 14))
+        btns.pack(fill="x", padx=18, pady=(4, 16))
 
         def _close():
+            if getattr(self, "_ota_running", False):
+                return
             try:
                 win.grab_release()
                 win.destroy()
@@ -6332,31 +6883,47 @@ class VodkaRPCApp(ctk.CTk):
                 pass
             self._upd_dialog = None
 
-        def _go_update():
-            _close()
-            self._start_ota_update(tag, html_url, dl_url, expected_sha256)
+        def _on_progress(pct: float, status_txt: str, failed: bool = False):
+            if not win.winfo_exists():
+                return
+            if failed:
+                prog_lbl.configure(text=status_txt, text_color=t["red"])
+                go_btn.configure(state="normal", text=L("Обновить и перезапустить", "Update & Restart"))
+                cancel_btn.configure(state="normal")
+                return
+            if not prog_wrap.winfo_ismapped():
+                prog_wrap.pack(fill="x", padx=18, pady=(0, 8), before=btns)
+            prog_bar.set(max(0.0, min(1.0, pct)))
+            prog_lbl.configure(text=status_txt, text_color=t["accent_alt"])
 
-        ctk.CTkButton(
-            btns, text=L("Обновить сейчас", "Update Now"), height=34, font=ui_font(12, True),
-            fg_color="#143022", hover_color="#1d4531", text_color=t["green"], border_width=1, border_color=t["green"],
+        def _go_update():
+            if not dl_url or not getattr(sys, "frozen", False):
+                _close()
+                webbrowser.open(html_url)
+                return
+            go_btn.configure(state="disabled", text=L("Загрузка...", "Downloading..."))
+            cancel_btn.configure(state="disabled")
+            _on_progress(0.0, L("Подключение к GitHub...", "Connecting to GitHub..."))
+            self._start_ota_update(tag, html_url, dl_url, expected_sha256, on_progress=_on_progress)
+
+        go_btn = ctk.CTkButton(
+            btns, text=L("Обновить и перезапустить", "Update & Restart"), height=36, corner_radius=10,
+            font=ui_font(12, True), fg_color=t["accent"], hover_color=t["accent_hover"], text_color=t["accent_text"],
             command=_go_update,
-        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
-        ctk.CTkButton(
-            btns, text="GitHub", width=86, height=34, font=ui_font(11, True),
-            fg_color=t["bg_input"], hover_color=t["border"], text_color=t["text_main"],
-            command=lambda: webbrowser.open(html_url),
-        ).pack(side="left", padx=(0, 6))
-        ctk.CTkButton(
-            btns, text=L("Позже", "Later"), width=86, height=34, font=ui_font(11, True),
-            fg_color=t["bg_input"], hover_color=t["border"], text_color=t["text_muted"],
+        )
+        go_btn.pack(side="right")
+        cancel_btn = ctk.CTkButton(
+            btns, text=L("Отмена", "Cancel"), width=92, height=36, corner_radius=10,
+            font=ui_font(12, True), fg_color=t["bg_input"], hover_color=t["bg_hover"], text_color=t["text_main"],
             command=_close,
-        ).pack(side="left")
+        )
+        cancel_btn.pack(side="right", padx=(0, 8))
 
         win.bind("<Escape>", lambda _e: _close())
         win.protocol("WM_DELETE_WINDOW", _close)
-        self._present_toplevel(win, 456, 316, grab=True)
+        self._present_toplevel(win, 480, 420, grab=True)
 
-    def _start_ota_update(self, tag: str, html_url: str, dl_url: str = "", expected_sha256: str = ""):
+    def _start_ota_update(self, tag: str, html_url: str, dl_url: str = "", expected_sha256: str = "", on_progress=None):
         if not dl_url or not getattr(sys, "frozen", False):
             webbrowser.open(html_url)
             return
@@ -6367,6 +6934,10 @@ class VodkaRPCApp(ctk.CTk):
         if btn and btn.winfo_exists():
             btn.configure(text=L("Загрузка...", "Downloading..."), state="disabled")
         self._log(L(f"Скачиваю обновление {tag}...", f"Downloading update {tag}..."))
+
+        def _report(pct: float, txt: str, failed: bool = False):
+            if on_progress:
+                self.after(0, lambda p=pct, s=txt, fl=failed: on_progress(p, s, fl))
 
         def _worker():
             tmp_exe = os.path.join(tempfile.gettempdir(), f"VODKA_GTA_RPC_Setup_{tag}.exe")
@@ -6386,11 +6957,13 @@ class VodkaRPCApp(ctk.CTk):
                         got += len(chunk)
                         if total > 0:
                             pct = min(99, int(got * 100 / total))
-                            if pct >= last_pct + 4:
+                            if pct >= last_pct + 2:
                                 last_pct = pct
                                 self.after(0, lambda p=pct: btn.configure(text=f"{p}%") if (btn and btn.winfo_exists()) else None)
+                                _report(pct / 100.0, L(f"Скачивание: {pct}%", f"Downloading: {pct}%"))
                 if os.path.getsize(tmp_exe) < 500_000:
                     raise RuntimeError("Incomplete installer download")
+                _report(1.0, L("Проверка контрольной суммы SHA-256...", "Verifying SHA-256 checksum..."))
                 got_sha = hasher.hexdigest().lower()
                 if expected_sha256 and got_sha != expected_sha256.lower():
                     try:
@@ -6400,16 +6973,18 @@ class VodkaRPCApp(ctk.CTk):
                     raise RuntimeError("SHA-256 checksum mismatch")
                 if expected_sha256:
                     self._log(L("Проверка SHA-256 пройдена", "SHA-256 verification passed"))
+                _report(1.0, L("Запуск установки и перезапуск...", "Installing and restarting..."))
                 subprocess.Popen([
                     tmp_exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
                     "/CLOSEAPPLICATIONS",
                 ])
-                self.after(150, self._quit_app)
+                self.after(200, self._quit_app)
             except Exception as e:
                 self._ota_running = False
                 self._log(f"OTA update error: {e}")
                 lbl = self._update_btn_label(tag)
                 self.after(0, lambda: btn.configure(text=lbl, state="normal") if (btn and btn.winfo_exists()) else None)
+                _report(0.0, L(f"Ошибка загрузки ({e}) – открываю GitHub", f"Download failed ({e}) – opening GitHub"), failed=True)
                 webbrowser.open(html_url)
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -6432,18 +7007,18 @@ class VodkaRPCApp(ctk.CTk):
             def _done():
                 b = getattr(self, "upd_check_btn", None)
                 if upd:
-                    tag, url, dl_url, body, sha256 = upd
+                    tag, url, dl_url, body, sha256, sz = upd
                     self.update_info = upd
-                    self._add_update_btn(tag, url, dl_url, body, sha256)
+                    self._add_update_btn(tag, url, dl_url, body, sha256, sz)
                     if b and b.winfo_exists():
                         b.configure(
                             text=self._update_btn_label(tag),
                             state="normal",
                             text_color=self.t["green"],
-                            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body, sh_=sha256: self._show_update_dialog(t_, u_, d_, bd_, sh_),
+                            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body, sh_=sha256, s_=sz: self._show_update_dialog(t_, u_, d_, bd_, sh_, s_),
                         )
                     self._log(L(f"Доступно обновление: {tag}", f"Update available: {tag}"))
-                    self._show_update_dialog(tag, url, dl_url, body, sha256)
+                    self._show_update_dialog(tag, url, dl_url, body, sha256, sz)
                 else:
                     if b and b.winfo_exists():
                         b.configure(text=L("✓ Актуальна", "✓ Up to date"), state="normal", text_color=self.t["green"])
@@ -6542,17 +7117,24 @@ class VodkaRPCApp(ctk.CTk):
         win.protocol("WM_DELETE_WINDOW", lambda: _close(None))
 
         win.update_idletasks()
+        try:
+            sc = max(0.5, float(self._get_window_scaling()))
+        except Exception:
+            sc = 1.0
         w = 416
-        h = max(168, win.winfo_reqheight() + 4)
+        h = max(168, min(420, int(round(win.winfo_reqheight() / sc)) + 10))
         self._present_toplevel(win, w, h, grab=True)
 
     @staticmethod
-    def _fade_in_toplevel(win: ctk.CTkToplevel, steps: int = 6, delay_ms: int = 16):
+    def _fade_in_toplevel(win: ctk.CTkToplevel, steps: int = 12, delay_ms: int = 14):
+        """Единая плавная анимация проявления (мягкий ease-out без резкого скачка) для всех всплывающих окон."""
         def _step(i: int = 1):
             if not win.winfo_exists():
                 return
             try:
-                win.attributes("-alpha", min(1.0, i / float(steps)))
+                t = min(1.0, i / float(steps))
+                alpha = max(0.05, 1.0 - (1.0 - t) ** 2)
+                win.attributes("-alpha", alpha)
             except Exception:
                 return
             if i < steps:
@@ -6577,23 +7159,29 @@ class VodkaRPCApp(ctk.CTk):
         win.configure(fg_color=t["bg_main"])
         win.transient(self)
         w, h = 496, 440
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        wx = max(0, (sw - w) // 2)
-        wy = max(0, (sh - h) // 2 - 20)
-        win.geometry(f"{w}x{h}+{wx}+{wy}")
 
         ctk.CTkLabel(win, text=L(f"Что нового в v{APP_VERSION}", f"What's New in v{APP_VERSION}"), font=ui_font(15, True), text_color=t["text_main"]).pack(anchor="w", padx=16, pady=(14, 2))
         ctk.CTkLabel(win, text=L(f"Сборка от {APP_BUILD_DATE}  •  github.com/feeltilted", f"Build {APP_BUILD_DATE}  •  github.com/feeltilted"), font=ui_font(10), text_color=t["text_muted"]).pack(anchor="w", padx=16, pady=(0, 8))
 
-        box = ctk.CTkScrollableFrame(win, fg_color=t["bg_card"], corner_radius=10, border_width=1, border_color=t["border"])
+        box = ctk.CTkTextbox(
+            win, fg_color=t["bg_card"], text_color=t["text_main"],
+            corner_radius=10, border_width=1, border_color=t["border"],
+            font=ui_font(11), wrap="word", activate_scrollbars=True,
+        )
         box.pack(fill="both", expand=True, padx=14, pady=(0, 10))
-        for ver, dt, items in (APP_CHANGELOG_EN if get_lang() == "en" else APP_CHANGELOG):
-            hdr = ctk.CTkFrame(box, fg_color="transparent")
-            hdr.pack(fill="x", padx=8, pady=(8, 2))
-            ctk.CTkLabel(hdr, text=ver, font=ui_font(12, True), text_color=t["accent_alt"]).pack(side="left")
-            ctk.CTkLabel(hdr, text=dt, font=ui_font(10), text_color=t["text_muted"]).pack(side="right")
+        tb = box._textbox
+        tb.tag_configure("ver", foreground=t["accent_alt"], font=(UI_FONT, 10, "bold"))
+        tb.tag_configure("dt", foreground=t["text_muted"], font=(UI_FONT, 9))
+        tb.tag_configure("item", foreground=t["text_main"], lmargin1=8, lmargin2=18, spacing1=2, spacing3=2)
+        entries = APP_CHANGELOG_EN if get_lang() == "en" else APP_CHANGELOG
+        for idx, (ver, dt, items) in enumerate(entries):
+            if idx > 0:
+                tb.insert("end", "\n")
+            tb.insert("end", f"{ver}  ", ("ver",))
+            tb.insert("end", f"•  {dt}\n", ("dt",))
             for it in items:
-                ctk.CTkLabel(box, text=f"• {it}", font=ui_font(11), text_color=t["text_main"], wraplength=410, justify="left", anchor="w").pack(anchor="w", padx=10, pady=2)
+                tb.insert("end", f"• {it}\n", ("item",))
+        box.configure(state="disabled")
 
         foot = ctk.CTkFrame(win, fg_color="transparent")
         foot.pack(fill="x", padx=14, pady=(0, 12))
@@ -6603,33 +7191,16 @@ class VodkaRPCApp(ctk.CTk):
                       text_color=t["accent_text"], font=ui_font(11, True), command=win.destroy).pack(side="right")
         win.bind("<Escape>", lambda _e: win.destroy())
         win.update_idletasks()
-        apply_dwm_style(win, t["bg_main"])
-        self._apply_window_icon(win)
-        win.deiconify()
-        win.lift()
-        win.focus_force()
-        win.after(220, lambda: self._apply_window_icon(win) if win.winfo_exists() else None)
+        self._present_toplevel(win, w, h, grab=False)
 
-        def _fade_in(step: int = 1):
-            if not win.winfo_exists():
-                return
-            try:
-                win.attributes("-alpha", min(1.0, step / 6.0))
-            except Exception:
-                return
-            if step < 6:
-                win.after(12, lambda: _fade_in(step + 1))
-
-        win.after(10, _fade_in)
-
-    def _add_update_btn(self, tag, url, dl_url="", body="", sha256=""):
+    def _add_update_btn(self, tag, url, dl_url="", body="", sha256="", size_bytes=0):
         if getattr(self, "_upd_btn", None) and self._upd_btn.winfo_exists():
             return
         btn = ctk.CTkButton(
             self.right_head, text=self._update_btn_label(tag), height=29, font=ui_font(11, True),
             fg_color="#143022", hover_color="#1d4531", text_color=self.t["green"],
             border_width=1, border_color=self.t["green"],
-            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body, sh_=sha256: self._show_update_dialog(t_, u_, d_, bd_, sh_),
+            command=lambda t_=tag, u_=url, d_=dl_url, bd_=body, sh_=sha256, s_=size_bytes: self._show_update_dialog(t_, u_, d_, bd_, sh_, s_),
         )
         if hasattr(self, "launch_btn") and self.launch_btn.winfo_exists():
             btn.pack(side="left", padx=(0, 6), before=self.launch_btn)
@@ -6729,12 +7300,27 @@ class VodkaRPCApp(ctk.CTk):
             self.stats_data["max_gpu_temp"] = pt if cur_max is None else max(cur_max, pt)
         fc = self.session_peaks.get("fps_cnt", 0)
         avg_fps = int(round(self.session_peaks.get("fps_sum", 0) / fc)) if fc > 0 else None
+        m_now = self.hw_metrics or {}
+        crash_reasons: list[str] = []
+        ram_now = float(m_now.get("ram_pct") or 0.0)
+        if ram_now >= 92.0:
+            crash_reasons.append(f"RAM {ram_now:.0f}%")
+        vt_now = float(m_now.get("gpu_vram_total_mb") or 0.0)
+        vu_now = float(m_now.get("gpu_vram_used_mb") or 0.0)
+        if vt_now > 0 and (vu_now * 100.0 / vt_now) >= 95.0:
+            crash_reasons.append(f"VRAM {(vu_now * 100.0 / vt_now):.0f}%")
+        gt_now = m_now.get("gpu_temp")
+        if gt_now is not None and gt_now >= GPU_OVERHEAT_TEMP:
+            crash_reasons.append(f"GPU {gt_now}°C")
+        crash_hint = " / ".join(crash_reasons)
+        if crash_hint:
+            self._log(L(f"Внимание: игра закрылась на пике нагрузки ({crash_hint})", f"Warning: game closed under peak load ({crash_hint})"))
         self.stats_data.setdefault("history", []).insert(0, {
             "date": dt.strftime("%d.%m.%Y"), "start": dt.strftime("%H:%M"), "ts": int(start_ts),
             "duration": int(dur), "game": game_name or "GTA VI",
             "peak_gpu": int(round(self.session_peaks["gpu"])),
             "peak_vram": round(self.session_peaks["vram_gb"], 1), "peak_temp": pt,
-            "avg_fps": avg_fps,
+            "avg_fps": avg_fps, "crash_hint": crash_hint,
         })
         self.stats_data["history"] = self.stats_data["history"][:30]
         save_json(STATS_PATH, self.stats_data)
@@ -6777,19 +7363,51 @@ class VodkaRPCApp(ctk.CTk):
             ctk.CTkLabel(self.hist_frame, text=L("История пока пуста – запусти игру, и сессии появятся здесь.", 'No sessions yet – launch the game and your history will appear here.'),
                          font=ui_font(11), text_color=t["text_muted"]).pack(pady=24)
             return
+        def _show_hist_menu(ev, item_ref):
+            m = tk.Menu(self, tearoff=0, bg=t["bg_card"], fg=t["text_main"], activebackground=t["red"], activeforeground="#ffffff", bd=0, relief="flat")
+            def _del():
+                cur_h = self.stats_data.get("history", [])
+                for idx_h, entry in enumerate(cur_h):
+                    if entry is item_ref:
+                        cur_h.pop(idx_h)
+                        save_json(STATS_PATH, self.stats_data)
+                        self._log(L("Сессия удалена из истории", "Session removed from history"))
+                        self.after(10, self._render_history_ui)
+                        break
+            m.add_command(label=L("Удалить эту сессию", "Delete this session"), command=_del)
+            try:
+                m.tk_popup(ev.x_root, ev.y_root)
+            finally:
+                try:
+                    m.grab_release()
+                except Exception:
+                    pass
+            return "break"
+
         for it in hist[:15]:
             row = ctk.CTkFrame(self.hist_frame, fg_color=t["bg_input"], corner_radius=8)
             row.pack(fill="x", padx=4, pady=2)
-            ctk.CTkLabel(row, text=L(f"{it.get('date', '')} в {it.get('start', '')}  •  {format_duration(it.get('duration', 0), True)}", f"{it.get('date', '')} at {it.get('start', '')}  •  {format_duration(it.get('duration', 0), True)}"),
-                         font=ui_font(11, True), text_color=t["text_main"]).pack(side="left", padx=8, pady=5)
+            l_left = ctk.CTkLabel(row, text=L(f"{it.get('date', '')} в {it.get('start', '')}  •  {format_duration(it.get('duration', 0), True)}", f"{it.get('date', '')} at {it.get('start', '')}  •  {format_duration(it.get('duration', 0), True)}"),
+                                  font=ui_font(11, True), text_color=t["text_main"])
+            l_left.pack(side="left", padx=8, pady=5)
             pk = ([f"~{it['avg_fps']} FPS"] if it.get("avg_fps") else []) + (
                 [L(f"VRAM {it['peak_vram']} ГБ", f"VRAM {it['peak_vram']} GB")] if it.get("peak_vram") else []
             ) + (
                 [L(f"GPU макс {it['peak_temp']}°C", f"GPU max {it['peak_temp']}°C")] if it.get("peak_temp") is not None else ([f"GPU {it['peak_gpu']}%"] if it.get("peak_gpu") else [])
             )
+            ch = str(it.get("crash_hint") or "").strip()
+            if ch:
+                pk.append(L(f"⚠ пик {ch}", f"⚠ peak {ch}"))
             pt_val = it.get("peak_temp")
-            pk_col = t["red"] if (pt_val is not None and pt_val >= 82) else (t["yellow"] if (pt_val is not None and pt_val >= 75) else t["text_muted"])
-            ctk.CTkLabel(row, text=" • ".join(pk) if pk else it.get("game", ""), font=ui_font(10), text_color=pk_col).pack(side="right", padx=8, pady=5)
+            pk_col = t["red"] if (ch or (pt_val is not None and pt_val >= 82)) else (t["yellow"] if (pt_val is not None and pt_val >= 75) else t["text_muted"])
+            l_right = ctk.CTkLabel(row, text=" • ".join(pk) if pk else it.get("game", ""), font=ui_font(10), text_color=pk_col)
+            l_right.pack(side="right", padx=8, pady=5)
+            for w in (row, l_left, l_right):
+                w.bind("<Button-3>", lambda e, ref=it: _show_hist_menu(e, ref), add="+")
+                for sub_attr in ("_canvas", "_label", "_text_label"):
+                    sub_w = getattr(w, sub_attr, None)
+                    if sub_w is not None:
+                        sub_w.bind("<Button-3>", lambda e, ref=it: _show_hist_menu(e, ref), add="+")
 
     def _update_stats_ui(self):
         sess = int(time.time() - self._game_session_start) if self._game_session_start else 0
@@ -6867,7 +7485,12 @@ class VodkaRPCApp(ctk.CTk):
             if self._active_tab_idx == 0:
                 self._update_music_status_label()
             if self._overlay_mode:
-                self._sync_overlay_strip()
+                if not self._tracked_pid:
+                    self._set_ov_fs_hidden(is_fullscreen_app_active(self._top_hwnd()))
+                elif self._ov_fs_hidden:
+                    self._set_ov_fs_hidden(False)
+                if not self._ov_fs_hidden and not self._ov_fs_anim:
+                    self._sync_overlay_strip()
             self._schedule_ui_tick(1000)
         elif self._game_session_start is not None:
             self._schedule_ui_tick(1000)
@@ -6881,11 +7504,21 @@ class VodkaRPCApp(ctk.CTk):
                 self.hw_wakeup.clear()
                 continue
             try:
+                ov_only = self._overlay_mode and not pid
+                cfg_hw = self.config_data
                 cpu = self._cpu_meter.percent()
-                cpu_t = self._cpu_temp_mon.sample() if (ui_on or self._overlay_mode) else self._cpu_temp_mon._cached
+                need_cpu_t = (ui_on or self._overlay_mode) and (not ov_only or cfg_hw.get("ov_show_cpu", True))
+                cpu_t = self._cpu_temp_mon.sample() if need_cpu_t else self._cpu_temp_mon._cached
                 ram_u, ram_t, ram_p = get_win32_ram()
-                gpu = self._gpu_mon.sample()
-                bat = get_win32_battery()
+                if ov_only and not cfg_hw.get("ov_show_gpu", True):
+                    gpu = {"available": self.hw_metrics.get("gpu_available", False), "util": self.hw_metrics.get("gpu_pct", 0.0), "vram_used_mb": self.hw_metrics.get("gpu_vram_used_mb", 0.0), "vram_total_mb": self.hw_metrics.get("gpu_vram_total_mb", 0.0), "temp": self.hw_metrics.get("gpu_temp")}
+                else:
+                    gpu = self._gpu_mon.sample()
+                now_m = time.monotonic()
+                if (now_m - self._bat_ts) >= 20.0 or self._bat_cache is None:
+                    self._bat_cache = get_win32_battery()
+                    self._bat_ts = now_m
+                bat = self._bat_cache
 
                 if cpu_t is not None:
                     if cpu_t >= CPU_OVERHEAT_TEMP:
@@ -7102,7 +7735,7 @@ class VodkaRPCApp(ctk.CTk):
                 and not self.paused_mode
                 and not (self.is_afk and cfg.get("afk_mode") == "hide")
             )
-            if send_ok:
+            if send_ok and self._discord_client_name != "Не запущен":
                 sig = (m["title"], m["artist"], int(m["dur_sec"]))
                 if m_rpc is None:
                     try:
@@ -7262,9 +7895,16 @@ class VodkaRPCApp(ctk.CTk):
                 sess_start = int(now)
             was_test = test
 
-            if self.force_reconnect_flag or (showing and (not dpids or dpids != last_dpids)):
+            dpids_changed = dpids != last_dpids
+            if self.force_reconnect_flag or (dpids_changed and (showing or rpc is not None)):
+                if dpids_changed and dpids and last_dpids and not self.force_reconnect_flag:
+                    self._log(L("Discord перезапустился – переподключаю RPC", "Discord restarted – reconnecting RPC"))
                 disconnect()
                 self.force_reconnect_flag, self.config_dirty = False, True
+                self.media_wakeup.set()
+            elif dpids_changed and dpids and not last_dpids:
+                self.config_dirty = True
+                self.media_wakeup.set()
             last_dpids = dpids
 
             hide_by_afk = self.is_afk and cfg.get("afk_mode", "hide") == "hide"
@@ -7280,6 +7920,13 @@ class VodkaRPCApp(ctk.CTk):
                     if last_ui != "noid":
                         last_ui = "noid"
                         self._set_status_ui("idle", L("Нет App ID", 'No App ID'), "red", L("Укажи App ID", 'Set App ID'))
+                elif not dpids:
+                    if showing or rpc is not None:
+                        disconnect()
+                    if last_ui != "nodisc":
+                        last_ui = "nodisc"
+                        self._set_status_ui("idle", L("Нет Discord", 'No Discord'), "red", L("Discord не запущен", 'Discord not running'))
+                    self.config_dirty = False
                 elif not showing or self.config_dirty:
                     if rpc is None:
                         try:
@@ -7294,7 +7941,7 @@ class VodkaRPCApp(ctk.CTk):
                                 last_ui = "nodisc"
                                 self._set_status_ui("idle", L("Нет Discord", 'No Discord'), "red", L("Discord не запущен", 'Discord not running'))
                             self.config_dirty = False
-                            self.wakeup_event.wait(4)
+                            self.wakeup_event.wait(1.5 if dpids else 4)
                             self.wakeup_event.clear()
                             continue
 
@@ -7392,7 +8039,6 @@ class VodkaRPCApp(ctk.CTk):
                 set_dwm_cloak(self._top_hwnd(), False)
 
     def hide_to_tray(self):
-        self._stop_ov_marquee()
         self._save_overlay_pos() if self._overlay_mode else self._save_main_position()
         self._window_visible = False
         if self._alpha_anim:
@@ -7546,4 +8192,23 @@ if __name__ == "__main__":
     if kernel32.GetLastError() == 183:
         user32.MessageBoxW(0, L("VODKA RPC уже запущен – ищи значок в трее рядом с часами.", 'VODKA RPC is already running – check the system tray near the clock.'), "VODKA GTA RPC", 0x40)
     else:
+        try:
+            class _RECT(ctypes.Structure):
+                _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+            _wa = _RECT()
+            if user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(_wa), 0):
+                _ww, _wh = max(640, _wa.right - _wa.left), max(480, _wa.bottom - _wa.top)
+                try:
+                    _dpi = int(user32.GetDpiForSystem())
+                except Exception:
+                    _dpi = 96
+                _sys_sc = max(1.0, _dpi / 96.0)
+                if MAIN_W * _sys_sc > _ww * 0.94 or MAIN_H * _sys_sc > _wh * 0.92:
+                    _fit = min((_ww * 0.94) / MAIN_W, (_wh * 0.92) / MAIN_H)
+                    _ratio = round(max(0.65, min(1.0, _fit / _sys_sc)), 3)
+                    if _ratio < 0.98:
+                        ctk.set_window_scaling(_ratio)
+                        ctk.set_widget_scaling(_ratio)
+        except Exception:
+            pass
         VodkaRPCApp().mainloop()
