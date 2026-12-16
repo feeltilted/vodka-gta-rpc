@@ -13,37 +13,39 @@
 
 **VODKA GTA RPC** — компактная утилита для Windows, которая автоматически показывает ваш игровой статус **GTA VI** и текущий трек в **Discord Rich Presence**, а также добавляет лёгкий оверлей поверх игры с мониторингом ПК, FPS и управлением музыкой.
 
-### ✨ Возможности
+### Возможности
 
-- **Discord Rich Presence** — автоматическое определение запущенной игры (`VODKA.exe`, `GTA6.exe`, `LarpCity.exe` и любые свои процессы), таймер сессии с защитой от сброса при краше (до 2 минут), режим «Невидимки» и авто-AFK.
+- **Discord Rich Presence** — автоматическое определение запущенной игры (`VODKA.exe`, `GTA6.exe`, `LarpCity.exe` и любые свои процессы), таймер сессии с защитой от сброса при краше (до 2 минут), авто-AFK.
 - **Музыка в Discord и оверлее** — захват текущего трека из Spotify, Я.Музыки, SoundCloud, VK, YouTube Music, браузера и других плееров через Windows SMTC, переключение треков и бегущая строка прямо в оверлее.
 - **Компактный оверлей поверх игры** — конструктор показателей (`CPU`, `RAM`, `GPU`, `FPS`, `1% Low`, `Часы`), настраиваемая прозрачность в покое, привязка к углам или «Центр сверху», регулировка громкости игры колёсиком мыши.
 - **FPS и 1% Low (Intel PresentMon)** — встроенная загрузка официального [Intel PresentMon](https://github.com/GameTechDev/PresentMon) и запись среднего FPS в историю сессий.
 - **Скриншоты и утилиты** — чистый скриншот игры без оверлея по хоткею (`PNG` / `JPG` с копированием в буфер), авто-мут игры при `Alt+Tab`, Game Boost (автоприоритет процесса), 3 темы оформления (`Vice Pink`, `Discord Dark`, `Monochrome`) и интерфейс на русском / английском.
 - **Автообновление и установка без прав админа** — устанавливается в `%LocalAppData%` как Discord или Telegram и обновляется в один клик прямо из программы.
 
-### 📸 Скриншоты
+### Скриншоты
 
 **Главное окно** — настройка статуса Discord с живым предпросмотром, управление музыкой, статистика сессий и мониторинг ПК:
 
 ![Главное окно](assets/main.png)
 
-**Компактный оверлей поверх игры** — нагрузка CPU/RAM/GPU, FPS, таймер и переключение треков без сворачивания игры:
-
-<p><img src="assets/overlay.png" alt="Компактный оверлей" width="520" /></p>
-
 **Активность в профиле Discord** — автоматический игровой статус с таймером и текущий трек:
 
 <p><img src="assets/discord.png" alt="Статус в Discord" width="360" /></p>
 
-### 📥 Установка
 
-1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.4.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
+**Компактный оверлей поверх игры** — нагрузка CPU/RAM/GPU, FPS, таймер и переключение треков без сворачивания игры:
+
+<p><img src="assets/overlay.png" alt="Компактный оверлей" width="520" /></p>
+
+
+### Установка
+
+1. Скачайте последний установщик **`VODKA_GTA_RPC_Setup_v3.1.5.exe`** на странице [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest).
 2. Запустите файл и выберите язык (Русский / English).
    > Если Windows SmartScreen покажет предупреждение «Система Windows защитила ваш компьютер» — нажмите **«Подробнее» → «Выполнить в любом случае»** (установщик бесплатный и не имеет платной цифровой подписи, весь код открыт в этом репозитории).
 3. При желании отметьте галочку **«Установить счётчик FPS и 1% Low (Intel PresentMon)»** прямо в установщике.
 
-### ❓ Частые вопросы
+### Частые вопросы
 
 - **Не показывается FPS / 1% Low?**
   Для чтения кадров через Intel PresentMon требуются права администратора. Включите счётчик во вкладке *Настройки → Оверлей и система* и нажмите **«Запустить от админа»** (или откройте *Инфо и логи → Диагностика*).
@@ -52,7 +54,7 @@
 - **Почему на VirusTotal могут быть 1–2 срабатывания (например, DeepInstinct или Arctic Wolf)?**
   Установщик собран на Python (PyInstaller + Inno Setup) без платной цифровой подписи, поэтому отдельные агрессивные ML/облачные сканеры (вроде `DeepInstinct` или `Arctic Wolf`) иногда выдают ложные пометки `MALICIOUS` / `Unsafe`, при этом все основные антивирусы (Windows Defender, Kaspersky, Dr.Web, ESET, BitDefender и др.) показывают полную чистоту. Весь исходный код открыт в `vodka_rpc.py` — вы всегда можете проверить его, сверить `SHA-256` или собрать `.exe` самостоятельно через `build_release.bat`.
 
-### 🛠 Запуск и сборка из исходников
+### Запуск и сборка из исходников
 
 ```bash
 pip install -r requirements.txt
@@ -67,7 +69,7 @@ python vodka_rpc.py
 
 **VODKA GTA RPC** is a lightweight Windows utility that automatically displays your **GTA VI** gameplay status and currently playing music in **Discord Rich Presence**, paired with a compact in-game overlay featuring hardware monitoring, FPS, and media controls.
 
-### ✨ Features
+### Features
 
 - **Discord Rich Presence** — automatic game detection (`VODKA.exe`, `GTA6.exe`, `LarpCity.exe`, plus custom `.exe` processes), crash-resistant session timer (up to 2 min grace period), Stealth mode, and Auto-AFK.
 - **Music in Discord & Overlay** — reads the active track from Spotify, browsers, and desktop players via Windows SMTC, with playback controls and scrolling track title right in the overlay.
@@ -76,7 +78,7 @@ python vodka_rpc.py
 - **Screenshots & Quality of Life** — clean overlay-free game screenshots via hotkey (`PNG` / `JPG`, auto-copied to clipboard), `Alt+Tab` auto-mute, Game Boost (automatic process priority), 3 themes (`Vice Pink`, `Discord Dark`, `Monochrome`), and full RU/EN localization.
 - **No-Admin Installer & Auto-Updates** — installs cleanly into `%LocalAppData%` without admin privileges and updates in one click via GitHub Releases.
 
-### 📸 Screenshots
+### Screenshots
 
 **Main window** — Discord status customization with live preview, music controls, session stats, and real-time hardware monitoring:
 
@@ -90,14 +92,14 @@ python vodka_rpc.py
 
 <p><img src="assets/discord_en.png" alt="Discord Rich Presence" width="360" /></p>
 
-### 📥 Installation
+### Installation
 
 1. Download the latest **`VODKA_GTA_RPC_Setup_v3.1.4.exe`** from the [**Releases**](https://github.com/feeltilted/vodka-gta-rpc/releases/latest) page.
 2. Run the installer and pick your preferred language (English / Русский).
    > If Windows SmartScreen displays a warning, click **More info → Run anyway** (this free open-source app does not use a paid code-signing certificate; all source code is open in this repository).
 3. Optionally check **Install FPS & 1% Low counter (Intel PresentMon)** during setup.
 
-### ❓ FAQ
+### FAQ
 
 - **FPS / 1% Low isn't showing up?**
   Intel PresentMon requires Administrator privileges to read frame timings. Enable FPS in *Settings → Overlay & System* and click **Run as Admin** (or check *Info & Logs → Diagnostics*).
@@ -106,7 +108,7 @@ python vodka_rpc.py
 - **Why might VirusTotal show 1–2 flags (such as DeepInstinct or Arctic Wolf)?**
   The installer is packaged from Python (PyInstaller + Inno Setup) without a paid code-signing certificate, so a couple of generic ML/cloud scanners (such as `DeepInstinct` or `Arctic Wolf`) may flag it as `MALICIOUS` / `Unsafe`, while all major antiviruses (Windows Defender, Kaspersky, Dr.Web, ESET, BitDefender, etc.) report it as completely clean. The entire source code is open in `vodka_rpc.py` — you can inspect it anytime, verify its `SHA-256`, or build the `.exe` yourself via `build_release.bat`.
 
-### 🛠 Running & Building from Source
+### Running & Building from Source
 
 ```bash
 pip install -r requirements.txt
@@ -117,7 +119,7 @@ To build the Windows installer yourself, install [Inno Setup 6/7](https://jrsoft
 
 ---
 
-## 📄 Лицензия и дисклеймер / License & Disclaimer
+## Лицензия и дисклеймер / License & Disclaimer
 
 Distributed under the **MIT License**. See [LICENSE](https://github.com/feeltilted/vodka-gta-rpc/blob/main/LICENSE) for details.
 
