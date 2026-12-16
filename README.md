@@ -1,9 +1,9 @@
 # VODKA GTA RPC
 
-[](https://github.com/feeltilted/vodka-gta-rpc/releases/latest)
-[](https://github.com/feeltilted/vodka-gta-rpc/releases/latest)
-[](https://www.python.org/)
-[](https://github.com/feeltilted/vodka-gta-rpc/blob/main/LICENSE)
+[![Release](https://img.shields.io/github/v/release/feeltilted/vodka-gta-rpc?style=flat-square&color=5865F2)](https://github.com/feeltilted/vodka-gta-rpc/releases/latest)
+[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=flat-square)](https://github.com/feeltilted/vodka-gta-rpc/releases/latest)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square)](https://www.python.org/)
+[![License](https://img.shields.io/badge/License-MIT-22C55E?style=flat-square)](https://github.com/feeltilted/vodka-gta-rpc/blob/main/LICENSE)
 
 > 🇷🇺 **[Русский](#-русский)** &nbsp;|&nbsp; 🇬🇧 **[English](#-english)**
 
@@ -26,15 +26,15 @@
 
 **Главное окно** — настройка статуса Discord с живым предпросмотром, управление музыкой, статистика сессий и мониторинг ПК:
 
-
+![Главное окно](assets/main.png)
 
 **Активность в профиле Discord** — автоматический игровой статус с таймером и текущий трек:
 
-&lt;p&gt;&lt;img src=&quot;assets/discord.png&quot; alt=&quot;Статус в Discord&quot; width=&quot;360&quot; /&gt;&lt;/p&gt;
+<p><img src="assets/discord.png" alt="Статус в Discord" width="360" /></p>
 
 **Компактный оверлей поверх игры** — нагрузка CPU/RAM/GPU, FPS, часы в игре и управление музыкой без сворачивания игры:
 
-&lt;p&gt;&lt;img src=&quot;assets/overlay.png&quot; alt=&quot;Компактный оверлей&quot; width=&quot;520&quot; /&gt;&lt;/p&gt;
+<p><img src="assets/overlay.png" alt="Компактный оверлей" width="520" /></p>
 
 ### Установка
 
@@ -80,15 +80,15 @@ python vodka_rpc.py
 
 **Main window** — Discord status customization with live preview, music controls, session stats, and real-time hardware monitoring:
 
-
+![Main window](assets/main_en.png)
 
 **Discord profile activity** — automatic game presence with elapsed timer and currently playing track:
 
-&lt;p&gt;&lt;img src=&quot;assets/discord_en.png&quot; alt=&quot;Discord Rich Presence&quot; width=&quot;360&quot; /&gt;&lt;/p&gt;
+<p><img src="assets/discord_en.png" alt="Discord Rich Presence" width="360" /></p>
 
 **Compact in-game overlay** — CPU/RAM/GPU load, FPS, in-game clock, and media controls without Alt-Tabbing:
 
-&lt;p&gt;&lt;img src=&quot;assets/overlay_en.png&quot; alt=&quot;In-game overlay&quot; width=&quot;520&quot; /&gt;&lt;/p&gt;
+<p><img src="assets/overlay_en.png" alt="In-game overlay" width="520" /></p>
 
 ### Installation
 
