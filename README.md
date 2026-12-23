@@ -11,11 +11,13 @@
 
 ## 🇷🇺 Русский
 
-**VODKA GTA RPC** — компактная утилита для Windows, которая автоматически показывает ваш игровой статус **GTA VI** и текущий трек в **Discord Rich Presence**, а также добавляет лёгкий оверлей поверх игры с мониторингом ПК, FPS и управлением музыкой.
+**VODKA GTA RPC** — независимая компактная утилита с открытым исходным кодом для Windows, которая автоматически отображает игровой статус и текущий трек в **Discord Rich Presence** для любых выбранных `.exe`-процессов, а также добавляет лёгкий системный оверлей поверх окон с мониторингом ПК, FPS и управлением музыкой.
+
+> **Важно:** репозиторий содержит исключительно оригинальный код утилиты на Python (`vodka_rpc.py`). Проект **не содержит** игровых файлов, ассетов, сборок, ссылок на скачивание игр и не вмешивается в память процессов.
 
 ### Возможности
 
-- **Discord Rich Presence** — автоматическое определение запущенной игры (`VODKA.exe`, `GTA6.exe`, `LarpCity.exe` и любые свои процессы), таймер сессии с защитой от сброса при краше (до 2 минут), авто-AFK и мгновенный реконнект при перезапуске Discord.
+- **Discord Rich Presence** — автоматическое определение запущенного процесса (по умолчанию отслеживаются `VODKA.exe`, `GTA6.exe`, `LarpCity.exe`, плюс можно добавить любые свои `.exe`), таймер сессии с защитой от сброса при краше (до 2 минут), авто-AFK и мгновенный реконнект при перезапуске Discord.
 - **Музыка в Discord и оверлее** — захват текущего трека из Spotify, Я.Музыки, SoundCloud, VK, YouTube Music, браузера и других плееров через Windows SMTC, отображение названия и переключение треков прямо в оверлее.
 - **Компактный оверлей поверх игры** — конструктор показателей (`CPU`, `RAM`, `GPU`, `FPS`, `1% Low`, часы в игре и заряд батареи на ноутбуке), авто-скрытие поверх полноэкранного видео (YouTube / Twitch), раздельная громкость колёсиком (музыка при наведении на обложку, игра или Windows в остальной области), `Ctrl + колёсико` для прозрачности и магнитное прилипание к центру и краям экрана.
 - **FPS, 1% Low и история сессий** — встроенная загрузка официального [Intel PresentMon](https://github.com/GameTechDev/PresentMon), сохранение среднего FPS и пиковых нагрузок в историю (с автопометкой вероятной причины вылета и удалением сессий по ПКМ) и авто-бэкап статистики.
@@ -65,11 +67,13 @@ python vodka_rpc.py
 
 ## 🇬🇧 English
 
-**VODKA GTA RPC** is a lightweight Windows utility that automatically displays your **GTA VI** gameplay status and currently playing music in **Discord Rich Presence**, paired with a compact in-game overlay featuring hardware monitoring, FPS, and media controls.
+**VODKA GTA RPC** is an independent, lightweight, open-source Windows utility that automatically displays your active gameplay status and currently playing music in **Discord Rich Presence** for any user-selected `.exe` process, paired with a compact system overlay featuring hardware monitoring, FPS, and media controls.
+
+> **Notice:** This repository contains exclusively original Python source code (`vodka_rpc.py`) for a standalone desktop overlay and Discord IPC client. It contains **no** game files, proprietary assets, binaries, download links, or memory-injection/modification code.
 
 ### Features
 
-- **Discord Rich Presence** — automatic game detection (`VODKA.exe`, `GTA6.exe`, `LarpCity.exe`, plus custom `.exe` processes), crash-resistant session timer (up to 2 min grace period), Auto-AFK, and instant reconnect when Discord restarts.
+- **Discord Rich Presence** — automatic process detection (tracks `VODKA.exe`, `GTA6.exe`, `LarpCity.exe` by default, plus any custom `.exe` processes), crash-resistant session timer (up to 2 min grace period), Auto-AFK, and instant reconnect when Discord restarts.
 - **Music in Discord & Overlay** — reads the active track from Spotify, browsers, and desktop players via Windows SMTC, displays track titles, and provides playback controls right in the overlay.
 - **Compact In-Game Overlay** — customizable widgets (`CPU`, `RAM`, `GPU`, `FPS`, `1% Low`, in-game clock, and laptop battery indicator), automatic hide over fullscreen video (YouTube / Twitch), split mouse-wheel volume (music over the cover art, game or Windows everywhere else), `Ctrl + scroll` opacity adjustment, and magnetic snapping to screen edges and top center.
 - **FPS, 1% Low & Session History** — built-in download for official [Intel PresentMon](https://github.com/GameTechDev/PresentMon), average FPS and peak hardware stats saved to your play history (with automatic crash-hint notes and right-click session deletion), plus automatic stats backup.
@@ -121,6 +125,12 @@ To build the Windows installer yourself, install [Inno Setup 6/7](https://jrsoft
 
 Distributed under the **MIT License**. See [LICENSE](https://github.com/feeltilted/vodka-gta-rpc/blob/main/LICENSE) for details.
 
-> **RU:** Это неофициальная фанатская утилита. Проект не связан с Rockstar Games, Take-Two Interactive или Discord Inc., не одобрен ими и не содержит игровых файлов. Все упоминания торговых марок используются исключительно для указания совместимости.
+> **RU:** Это полностью независимая утилита мониторинга и Discord Rich Presence, написанная с нуля на Python. Проект не связан с Rockstar Games, Take-Two Interactive, Discord Inc. или какими-либо сторонними проектами, не одобрен ими, не содержит и не распространяет игровые файлы, ассеты, исходный код игр или ссылки на их загрузку, а также не модифицирует память и файлы игр. Утилита работает исключительно через стандартные API Windows (список процессов, системный медиаплеер SMTC) и локальный Discord IPC. Все упоминания торговых марок принадлежат их правообладателям и приводятся исключительно для указания совместимости. Если вы являетесь правообладателем и у вас есть вопросы по содержимому репозитория, пожалуйста, откройте Issue для оперативного рассмотрения.
 >
-> **EN:** This is an unofficial fan-made utility. It is not affiliated with, endorsed by, or associated with Rockstar Games, Take-Two Interactive, or Discord Inc., and contains no game assets. All trademarks are referenced solely to indicate compatibility.
+> **EN:** This is a fully independent hardware-monitoring and Discord Rich Presence utility written from scratch in Python. It is not affiliated with, endorsed by, or associated with Rockstar Games, Take-Two Interactive, Discord Inc., or any third-party game project. This repository neither contains nor distributes any game files, copyrighted assets, reverse-engineered code, or download links, and does not read, hook, or modify game memory or files. It operates solely via standard Windows APIs (process listing, Windows SMTC) and local Discord IPC. All trademarks belong to their respective owners and are referenced solely for descriptive compatibility. If you are a rights holder with any concerns regarding this repository, please open an Issue for prompt review.
+
+---
+
+<p align="center">
+  <sub>Built with ✦ <a href="https://gemini.google.com">Gemini</a> · Made by <a href="https://github.com/feeltilted">feeltilted</a></sub>
+</p>
