@@ -4,7 +4,7 @@ setlocal
 cd /d "%~dp0"
 
 echo ==================================================
-set "APP_VER=3.1.5"
+set "APP_VER=3.1.6"
 echo   VODKA GTA RPC v%APP_VER% - Release Builder
 echo ==================================================
 echo.
